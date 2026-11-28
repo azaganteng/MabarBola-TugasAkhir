@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Profil — MabarBola</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="profile-page">
+  <header class="site-header">
+    <nav class="navbar shell" aria-label="Navigasi utama">
+      <a class="logo" href="/" aria-label="MabarBola beranda"><span class="logo-ball">⚽</span><span>Mabar<span class="logo-green">Bola</span></span></a>
+      <a class="profile-back" href="/">Kembali ke beranda</a>
+    </nav>
+  </header>
+
+  <main class="profile-main shell">
+    <section class="profile-card">
+      <p class="overline">Akun saya</p>
+      <h1>Profil</h1>
+      <div class="profile-avatar large">
+        {% if current_user.avatar_filename %}
+          <img src="{{ url_for('avatar_file', filename=current_user.avatar_filename) }}" alt="Foto profil {{ current_user.nama }}">
+        {% else %}
+          <span>{{ user_initials(current_user.nama) }}</span>
+        {% endif %}
+      </div>
+      <h2>{{ current_user.nama }}</h2>
+      <p class="profile-email">{{ current_user.email }}</p>
+
+      {% if message %}<div class="profile-message success">{{ message }}</div>{% endif %}
+      {% if error %}<div class="profile-message error">{{ error }}</div>{% endif %}
+
+      <form class="avatar-form" method="post" enctype="multipart/form-data">
+        <label for="avatar">Foto profil</label>
+        <input id="avatar" name="avatar" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" required>
+        <small>JPG, PNG, atau WEBP. Maksimal 4 MB.</small>
+        <button class="button button-red" type="submit">Simpan foto</button>
+      </form>
+
+      <form method="post" action="{{ url_for('logout_page') }}">
+        <button class="profile-logout" type="submit">Keluar</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
