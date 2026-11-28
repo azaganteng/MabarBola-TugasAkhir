@@ -58,7 +58,7 @@ def events():
     event_rows = connection.execute(
         """
         SELECT events.*, COALESCE(venues.nama, events.lokasi) AS lokasi,
-               users.nama AS creator_name,
+               users.nama AS creator_name, users.avatar_filename AS creator_avatar,
                SUM(CASE WHEN event_participants.status = 'approved' THEN 1 ELSE 0 END) AS participant_count,
                CASE WHEN events.creator_id = ? THEN 1 ELSE 0 END AS is_owner,
                CASE WHEN EXISTS (
@@ -81,8 +81,26 @@ def events():
         """
         , (current_user_id, current_user_id, current_user_id)
     ).fetchall()
+    event_data = []
+    for row in event_rows:
+        event = dict(row)
+        event["participants"] = [
+            dict(participant)
+            for participant in connection.execute(
+                """
+                SELECT users.id, users.nama, users.avatar_filename
+                FROM event_participants
+                JOIN users ON users.id = event_participants.user_id
+                WHERE event_participants.event_id = ? AND event_participants.status = 'approved'
+                ORDER BY event_participants.joined_at ASC
+                LIMIT 5
+                """,
+                (row["id"],),
+            ).fetchall()
+        ]
+        event_data.append(event)
     connection.close()
-    return render_template("events.html", events=event_rows, current_user=current_user)
+    return render_template("events.html", events=event_data, current_user=current_user)
 
 
 @app.route("/events/create", methods=["GET", "POST"])
@@ -169,7 +187,8 @@ def event_detail(event_id):
     event = connection.execute(
         """
         SELECT events.*, COALESCE(venues.nama, events.lokasi) AS lokasi,
-               venues.alamat AS venue_address, users.nama AS creator_name,
+               venues.alamat AS venue_address, venues.latitude, venues.longitude,
+               users.nama AS creator_name,
                SUM(CASE WHEN event_participants.status = 'approved' THEN 1 ELSE 0 END) AS participant_count
         FROM events
         JOIN users ON users.id = events.creator_id

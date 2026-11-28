@@ -49,6 +49,7 @@
           <h2>{{ event.nama_kegiatan }}</h2>
           <div class="event-summary"><span>⌖</span>{{ event.lokasi }}</div>
           <div class="event-summary"><span>◷</span>{{ event.tanggal }} · {{ event.jam_mulai }}–{{ event.jam_selesai }}</div>
+          <div class="event-card-footer"><div class="event-owner"><div class="mini-avatar">{% if event.creator_avatar %}<img src="{{ url_for('avatar_file', filename=event.creator_avatar) }}" alt="">{% else %}<span>{{ user_initials(event.creator_name) }}</span>{% endif %}</div><span>Dibuat oleh <strong>{{ event.creator_name }}</strong></span></div><div class="event-participant-avatars">{% for participant in event.participants %}<div class="mini-avatar participant-mini" title="{{ participant.nama }}">{% if participant.avatar_filename %}<img src="{{ url_for('avatar_file', filename=participant.avatar_filename) }}" alt="{{ participant.nama }}">{% else %}<span>{{ user_initials(participant.nama) }}</span>{% endif %}</div>{% endfor %}{% if event.participant_count > event.participants|length %}<span class="participant-more">+{{ event.participant_count - event.participants|length }}</span>{% endif %}</div></div>
         </a>
       {% else %}
         <div class="events-empty"><strong>Belum ada event.</strong><p>Jadilah yang pertama membuat kegiatan mabar.</p><a class="button button-red" href="{{ url_for('create_event') }}">Buat Event</a></div>
