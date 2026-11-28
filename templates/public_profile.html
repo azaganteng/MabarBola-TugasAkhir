@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Profil {{ user.nama }} — MabarBola</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="profile-page">
+  <header class="site-header"><nav class="navbar shell"><a class="logo" href="/"><span class="logo-ball">⚽</span><span>Mabar<span class="logo-green">Bola</span></span></a><a class="profile-back" href="{{ url_for('events') }}">Kembali ke event</a></nav></header>
+  <main class="profile-main shell">
+    <section class="profile-card public-profile-card">
+      <p class="overline">Profil pemain</p>
+      <div class="profile-avatar large">{% if user.avatar_filename %}<img src="{{ url_for('avatar_file', filename=user.avatar_filename) }}" alt="Foto profil {{ user.nama }}">{% else %}<span>{{ user_initials(user.nama) }}</span>{% endif %}</div>
+      <h1>{{ user.nama }}</h1>
+      <p class="profile-email">Bergabung sejak {{ user.created_at[:10] }}</p>
+      <div class="public-profile-stat"><strong>{{ event_count }}</strong><span>event diikuti</span></div>
+    </section>
+  </main>
+</body>
+</html>

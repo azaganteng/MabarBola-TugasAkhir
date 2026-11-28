@@ -45,7 +45,7 @@
     <div class="events-grid" id="events-grid">
       {% for event in events %}
         <a class="event-card" href="{{ url_for('event_detail', event_id=event.id) }}" data-search="{{ (event.nama_kegiatan ~ ' ' ~ event.lokasi)|lower }}" data-sport="{{ event.jenis_olahraga }}">
-          <span class="event-sport">{{ event.jenis_olahraga }}</span>
+          <div class="event-badges"><span class="event-sport">{{ event.jenis_olahraga }}</span>{% if event.is_owner %}<span class="event-personal owner">Event Anda</span>{% elif event.is_joined %}<span class="event-personal joined">Event yang Anda Ikuti</span>{% elif event.is_pending %}<span class="event-personal pending">Menunggu Persetujuan</span>{% endif %}</div>
           <h2>{{ event.nama_kegiatan }}</h2>
           <div class="event-summary"><span>⌖</span>{{ event.lokasi }}</div>
           <div class="event-summary"><span>◷</span>{{ event.tanggal }} · {{ event.jam_mulai }}–{{ event.jam_selesai }}</div>

@@ -98,10 +98,23 @@ def init_db():
             event_id INTEGER NOT NULL,
             user_id INTEGER NOT NULL,
             joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            status TEXT NOT NULL DEFAULT 'approved',
+            approved_at TIMESTAMP,
             UNIQUE (event_id, user_id),
             FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
             FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
         )
+        """
+    )
+    participant_columns = [row[1] for row in connection.execute("PRAGMA table_info(event_participants)").fetchall()]
+    if "status" not in participant_columns:
+        connection.execute("ALTER TABLE event_participants ADD COLUMN status TEXT NOT NULL DEFAULT 'approved'")
+    if "approved_at" not in participant_columns:
+        connection.execute("ALTER TABLE event_participants ADD COLUMN approved_at TIMESTAMP")
+    connection.execute(
+        """
+        INSERT OR IGNORE INTO event_participants (event_id, user_id, status, approved_at)
+        SELECT id, creator_id, 'approved', CURRENT_TIMESTAMP FROM events
         """
     )
     connection.commit()

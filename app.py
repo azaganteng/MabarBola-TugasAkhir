@@ -52,22 +52,37 @@ def login_required(view):
 
 @app.route("/events")
 def events():
+    current_user = logged_in_user()
+    current_user_id = current_user["id"] if current_user else -1
     connection = get_db()
     event_rows = connection.execute(
         """
         SELECT events.*, COALESCE(venues.nama, events.lokasi) AS lokasi,
                users.nama AS creator_name,
-               COUNT(event_participants.id) AS participant_count
+               SUM(CASE WHEN event_participants.status = 'approved' THEN 1 ELSE 0 END) AS participant_count,
+               CASE WHEN events.creator_id = ? THEN 1 ELSE 0 END AS is_owner,
+               CASE WHEN EXISTS (
+                   SELECT 1 FROM event_participants viewer_join
+                   WHERE viewer_join.event_id = events.id
+                     AND viewer_join.user_id = ? AND viewer_join.status = 'approved'
+               ) THEN 1 ELSE 0 END AS is_joined,
+               CASE WHEN EXISTS (
+                   SELECT 1 FROM event_participants viewer_pending
+                   WHERE viewer_pending.event_id = events.id
+                     AND viewer_pending.user_id = ? AND viewer_pending.status = 'pending'
+               ) THEN 1 ELSE 0 END AS is_pending
         FROM events
         JOIN users ON users.id = events.creator_id
         LEFT JOIN venues ON venues.id = events.venue_id
         LEFT JOIN event_participants ON event_participants.event_id = events.id
         GROUP BY events.id
-        ORDER BY events.tanggal ASC, events.jam_mulai ASC
+        ORDER BY is_owner DESC, is_joined DESC, is_pending DESC,
+                 events.tanggal ASC, events.jam_mulai ASC
         """
+        , (current_user_id, current_user_id, current_user_id)
     ).fetchall()
     connection.close()
-    return render_template("events.html", events=event_rows, current_user=logged_in_user())
+    return render_template("events.html", events=event_rows, current_user=current_user)
 
 
 @app.route("/events/create", methods=["GET", "POST"])
@@ -133,6 +148,13 @@ def create_event():
                         maksimal_peserta, deskripsi,
                     ),
                 )
+                connection.execute(
+                    """
+                    INSERT INTO event_participants (event_id, user_id, status, approved_at)
+                    VALUES (?, ?, 'approved', CURRENT_TIMESTAMP)
+                    """,
+                    (event_id, logged_in_user()["id"]),
+                )
                 connection.commit()
                 event_id = cursor.lastrowid
                 connection.close()
@@ -148,7 +170,7 @@ def event_detail(event_id):
         """
         SELECT events.*, COALESCE(venues.nama, events.lokasi) AS lokasi,
                venues.alamat AS venue_address, users.nama AS creator_name,
-               COUNT(event_participants.id) AS participant_count
+               SUM(CASE WHEN event_participants.status = 'approved' THEN 1 ELSE 0 END) AS participant_count
         FROM events
         JOIN users ON users.id = events.creator_id
         LEFT JOIN venues ON venues.id = events.venue_id
@@ -164,27 +186,43 @@ def event_detail(event_id):
 
     participants = connection.execute(
         """
-        SELECT users.nama, users.avatar_filename
+        SELECT users.id, users.nama, users.avatar_filename
         FROM event_participants
         JOIN users ON users.id = event_participants.user_id
-        WHERE event_participants.event_id = ?
+        WHERE event_participants.event_id = ? AND event_participants.status = 'approved'
+        ORDER BY CASE WHEN event_participants.user_id = (SELECT creator_id FROM events WHERE id = ?) THEN 0 ELSE 1 END,
+                 event_participants.joined_at ASC
+        """,
+        (event_id, event_id),
+    ).fetchall()
+    pending_applicants = connection.execute(
+        """
+        SELECT users.id, users.nama, users.email, users.avatar_filename, event_participants.joined_at
+        FROM event_participants
+        JOIN users ON users.id = event_participants.user_id
+        WHERE event_participants.event_id = ? AND event_participants.status = 'pending'
         ORDER BY event_participants.joined_at ASC
         """,
         (event_id,),
     ).fetchall()
     current_user = logged_in_user()
     has_joined = False
+    participation_status = None
     if current_user:
-        has_joined = connection.execute(
-            "SELECT 1 FROM event_participants WHERE event_id = ? AND user_id = ?",
+        participation = connection.execute(
+            "SELECT status FROM event_participants WHERE event_id = ? AND user_id = ?",
             (event_id, current_user["id"]),
-        ).fetchone() is not None
+        ).fetchone()
+        participation_status = participation["status"] if participation else None
+        has_joined = participation_status == "approved"
     connection.close()
     return render_template(
         "event_detail.html",
         event=event,
         participants=participants,
+        pending_applicants=pending_applicants,
         has_joined=has_joined,
+        participation_status=participation_status,
         current_user=current_user,
     )
 
@@ -203,11 +241,16 @@ def join_event(event_id):
         connection.close()
         return redirect(url_for("event_detail", event_id=event_id))
     count = connection.execute(
-        "SELECT COUNT(*) FROM event_participants WHERE event_id = ?", (event_id,)
+        "SELECT COUNT(*) FROM event_participants WHERE event_id = ? AND status = 'approved'", (event_id,)
     ).fetchone()[0]
     if count < event["maksimal_peserta"]:
         connection.execute(
-            "INSERT OR IGNORE INTO event_participants (event_id, user_id) VALUES (?, ?)",
+            """
+            INSERT INTO event_participants (event_id, user_id, status)
+            VALUES (?, ?, 'pending')
+            ON CONFLICT(event_id, user_id) DO UPDATE SET
+                status = 'pending', approved_at = NULL, joined_at = CURRENT_TIMESTAMP
+            """,
             (event_id, logged_in_user()["id"]),
         )
         connection.commit()
@@ -226,6 +269,68 @@ def leave_event(event_id):
     connection.commit()
     connection.close()
     return redirect(url_for("event_detail", event_id=event_id))
+
+
+def event_owner(event_id, user_id):
+    connection = get_db()
+    event = connection.execute("SELECT creator_id FROM events WHERE id = ?", (event_id,)).fetchone()
+    connection.close()
+    return event is not None and event["creator_id"] == user_id
+
+
+@app.post("/events/<int:event_id>/applicants/<int:user_id>/approve")
+@login_required
+def approve_applicant(event_id, user_id):
+    if not event_owner(event_id, logged_in_user()["id"]):
+        return "Akses ditolak.", 403
+    connection = get_db()
+    event = connection.execute("SELECT maksimal_peserta FROM events WHERE id = ?", (event_id,)).fetchone()
+    approved_count = connection.execute(
+        "SELECT COUNT(*) FROM event_participants WHERE event_id = ? AND status = 'approved'", (event_id,)
+    ).fetchone()[0]
+    if approved_count < event["maksimal_peserta"]:
+        connection.execute(
+            """
+            UPDATE event_participants
+            SET status = 'approved', approved_at = CURRENT_TIMESTAMP
+            WHERE event_id = ? AND user_id = ? AND status = 'pending'
+            """,
+            (event_id, user_id),
+        )
+        connection.commit()
+    connection.close()
+    return redirect(url_for("event_detail", event_id=event_id))
+
+
+@app.post("/events/<int:event_id>/applicants/<int:user_id>/reject")
+@login_required
+def reject_applicant(event_id, user_id):
+    if not event_owner(event_id, logged_in_user()["id"]):
+        return "Akses ditolak.", 403
+    connection = get_db()
+    connection.execute(
+        "UPDATE event_participants SET status = 'rejected' WHERE event_id = ? AND user_id = ? AND status = 'pending'",
+        (event_id, user_id),
+    )
+    connection.commit()
+    connection.close()
+    return redirect(url_for("event_detail", event_id=event_id))
+
+
+@app.get("/users/<int:user_id>")
+def public_profile(user_id):
+    connection = get_db()
+    user = connection.execute(
+        "SELECT id, nama, email, avatar_filename, created_at FROM users WHERE id = ?", (user_id,)
+    ).fetchone()
+    if user is None:
+        connection.close()
+        return "Profil tidak ditemukan.", 404
+    event_count = connection.execute(
+        "SELECT COUNT(*) FROM event_participants WHERE user_id = ? AND status = 'approved'", (user_id,)
+    ).fetchone()[0]
+    connection.close()
+    return render_template("public_profile.html", user=user, event_count=event_count, current_user=logged_in_user())
 
 
 @app.route("/profile", methods=["GET", "POST"])
