@@ -103,6 +103,8 @@ def create_event():
             error = "Maksimal peserta minimal 2 orang."
         elif jam_selesai <= jam_mulai:
             error = "Jam selesai harus setelah jam mulai."
+        elif jam_mulai < selected_venue["jam_buka"] or jam_selesai > selected_venue["jam_tutup"]:
+            error = f"Jam operasional lapangan adalah {selected_venue['jam_buka']}–{selected_venue['jam_tutup']}."
         else:
             connection = get_db()
             conflict = connection.execute(

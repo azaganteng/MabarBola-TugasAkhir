@@ -18,10 +18,11 @@
       <form method="post" class="event-form">
         <label for="nama_kegiatan">Nama kegiatan</label><input id="nama_kegiatan" name="nama_kegiatan" type="text" placeholder="Contoh: Futsal Jumat Malam" required value="{{ request.form.get('nama_kegiatan', '') }}">
         <div class="form-two-columns"><div><label for="jenis_olahraga">Olahraga</label><select id="jenis_olahraga" name="jenis_olahraga" required><option value="">Pilih olahraga</option><option>Futsal</option><option>Sepakbola</option></select></div><div><label for="maksimal_peserta">Maksimal peserta</label><input id="maksimal_peserta" name="maksimal_peserta" type="number" min="2" placeholder="10" required value="{{ request.form.get('maksimal_peserta', '') }}"></div></div>
-        <label for="venue_id">Lapangan</label><select id="venue_id" name="venue_id" required><option value="">Pilih lapangan dari dataset</option>{% for venue in venues %}<option value="{{ venue.id }}" data-sport="{{ venue.jenis }}">{{ venue.nama }} — {{ venue.alamat }}</option>{% endfor %}</select>
-        <small class="availability-note" id="availability-note">Pilih lapangan dan tanggal untuk melihat jam yang tersedia.</small>
-        <div class="form-two-columns"><div><label for="tanggal">Tanggal</label><input id="tanggal" name="tanggal" type="date" required value="{{ request.form.get('tanggal', '') }}"></div><div><label for="jam_mulai">Jam mulai</label><select id="jam_mulai" name="jam_mulai" required disabled><option value="">Pilih jam mulai</option></select></div></div>
-        <label for="jam_selesai">Jam selesai</label><select id="jam_selesai" name="jam_selesai" required disabled><option value="">Pilih jam selesai</option></select>
+        <label>Lokasi lapangan</label><input class="venue-search-input" id="venue-search" type="search" placeholder="Cari nama lapangan atau alamat..." autocomplete="off"><input id="venue_id" name="venue_id" type="hidden" value="{{ request.form.get('venue_id', '') }}" required>
+        <div class="venue-picker" id="venue-picker">{% for venue in venues %}<button class="venue-option{% if request.form.get('venue_id') == venue.id %} selected{% endif %}" type="button" data-id="{{ venue.id }}" data-sport="{{ venue.jenis }}" data-search="{{ (venue.nama ~ ' ' ~ venue.alamat)|lower }}"><strong>{{ venue.nama }}</strong><span>{{ venue.alamat }}</span></button>{% endfor %}</div>
+        <small class="availability-note" id="availability-note">Pilih olahraga, lapangan, dan tanggal untuk melihat slot.</small>
+        <label for="tanggal">Tanggal</label><input id="tanggal" name="tanggal" type="date" required value="{{ request.form.get('tanggal', '') }}">
+        <label>Slot waktu</label><input id="jam_mulai" name="jam_mulai" type="hidden" required><input id="jam_selesai" name="jam_selesai" type="hidden" required><div class="time-slots" id="time-slots"><div class="slots-placeholder">Pilih lapangan dan tanggal terlebih dahulu.</div></div>
         <label for="deskripsi">Deskripsi <span>(opsional)</span></label><textarea id="deskripsi" name="deskripsi" rows="4" placeholder="Tambahkan informasi untuk peserta...">{{ request.form.get('deskripsi', '') }}</textarea>
         <button class="button button-red" type="submit">Buat Event <span>↗</span></button>
       </form>
@@ -29,66 +30,95 @@
   </main>
   <script>
     const sport = document.querySelector('#jenis_olahraga');
-    const venue = document.querySelector('#venue_id');
+    const venueId = document.querySelector('#venue_id');
+    const venueSearch = document.querySelector('#venue-search');
+    const venueOptions = [...document.querySelectorAll('.venue-option')];
     const date = document.querySelector('#tanggal');
     const start = document.querySelector('#jam_mulai');
     const end = document.querySelector('#jam_selesai');
+    const slots = document.querySelector('#time-slots');
     const note = document.querySelector('#availability-note');
     let booked = [];
     let openHour = 7;
     let closeHour = 24;
+    let selectedHours = [];
 
     function hourLabel(hour) { return `${String(hour).padStart(2, '0')}:00`; }
-    function resetSelect(select, label) {
-      select.innerHTML = `<option value="">${label}</option>`;
-      select.disabled = true;
-    }
     function updateVenueOptions() {
       const selectedSport = sport.value.toLowerCase();
-      [...venue.options].forEach((option) => {
-        if (!option.value) return;
+      venueOptions.forEach((option) => {
         const venueSport = option.dataset.sport.toLowerCase();
         option.hidden = Boolean(selectedSport && venueSport !== selectedSport && venueSport !== 'keduanya');
       });
-      if (venue.selectedOptions[0]?.hidden) venue.value = '';
+      if (venueId.value && document.querySelector(`.venue-option[data-id="${venueId.value}"]`)?.hidden) {
+        venueId.value = '';
+        venueOptions.forEach((option) => option.classList.remove('selected'));
+      }
       loadAvailability();
     }
-    function fillStartOptions() {
-      resetSelect(start, 'Pilih jam mulai');
-      resetSelect(end, 'Pilih jam selesai');
+    function updateTimeValues() {
+      start.value = selectedHours.length ? hourLabel(Math.min(...selectedHours)) : '';
+      end.value = selectedHours.length ? hourLabel(Math.max(...selectedHours) + 1) : '';
+    }
+    function renderSlots() {
+      slots.innerHTML = '';
       for (let hour = openHour; hour < closeHour; hour += 1) {
         const value = hourLabel(hour);
-        if (!booked.includes(value)) start.insertAdjacentHTML('beforeend', `<option value="${value}">${value}</option>`);
+        const isBooked = booked.includes(value);
+        const isSelected = selectedHours.includes(hour);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `time-slot${isBooked ? ' unavailable' : ''}${isSelected ? ' selected' : ''}`;
+        button.disabled = isBooked;
+        button.innerHTML = `<strong>${value.replace(':', '.')}–${hourLabel(hour + 1).replace(':', '.')}</strong><span>${isBooked ? 'Sudah terisi' : isSelected ? 'Dipilih' : 'Tersedia'}</span>`;
+        if (!isBooked) button.addEventListener('click', () => selectHour(hour));
+        slots.appendChild(button);
       }
-      start.disabled = false;
+      if (!slots.children.length) slots.innerHTML = '<div class="slots-placeholder">Tidak ada slot pada tanggal ini.</div>';
+      updateTimeValues();
     }
-    function fillEndOptions() {
-      resetSelect(end, 'Pilih jam selesai');
-      if (!start.value) return;
-      const startHour = Number(start.value.slice(0, 2));
-      for (let hour = startHour + 1; hour <= closeHour; hour += 1) {
-        const occupied = Array.from({ length: hour - startHour }, (_, offset) => hourLabel(startHour + offset)).some((slot) => booked.includes(slot));
-        if (occupied) break;
-        end.insertAdjacentHTML('beforeend', `<option value="${hourLabel(hour)}">${hourLabel(hour)}</option>`);
+    function selectHour(hour) {
+      if (!selectedHours.length) selectedHours = [hour];
+      else {
+        const min = Math.min(...selectedHours);
+        const max = Math.max(...selectedHours);
+        if (hour === min - 1 || hour === max + 1) selectedHours.push(hour);
+        else if (hour === min || hour === max) selectedHours = selectedHours.filter((item) => item !== hour);
+        else selectedHours = [hour];
       }
-      end.disabled = false;
+      selectedHours.sort((a, b) => a - b);
+      renderSlots();
     }
     async function loadAvailability() {
-      resetSelect(start, 'Pilih jam mulai');
-      resetSelect(end, 'Pilih jam selesai');
-      if (!venue.value || !date.value) { note.textContent = 'Pilih lapangan dan tanggal untuk melihat jam yang tersedia.'; return; }
-      const response = await fetch(`/api/venues/${venue.value}/availability?date=${encodeURIComponent(date.value)}`);
+      selectedHours = [];
+      slots.innerHTML = '<div class="slots-placeholder">Pilih lapangan dan tanggal terlebih dahulu.</div>';
+      if (!venueId.value || !date.value) {
+        note.textContent = 'Pilih olahraga, lapangan, dan tanggal untuk melihat slot.';
+        start.value = '';
+        end.value = '';
+        return;
+      }
+      const response = await fetch(`/api/venues/${venueId.value}/availability?date=${encodeURIComponent(date.value)}`);
       const data = await response.json();
       booked = data.booked || [];
       openHour = Number(data.jam_buka.slice(0, 2));
       closeHour = Number(data.jam_tutup.slice(0, 2));
-      fillStartOptions();
-      note.textContent = booked.length ? 'Jam yang sudah dipakai tidak dapat dipilih.' : `Jam tersedia ${data.jam_buka}–${data.jam_tutup}.`;
+      renderSlots();
+      note.textContent = booked.length ? 'Slot yang sudah dipakai tidak dapat dipilih.' : `Jam tersedia ${data.jam_buka}–${data.jam_tutup}.`;
+    }
+    function selectVenue(option) {
+      venueOptions.forEach((item) => item.classList.remove('selected'));
+      option.classList.add('selected');
+      venueId.value = option.dataset.id;
+      loadAvailability();
     }
     sport.addEventListener('change', updateVenueOptions);
-    venue.addEventListener('change', loadAvailability);
+    venueOptions.forEach((option) => option.addEventListener('click', () => selectVenue(option)));
+    venueSearch.addEventListener('input', () => {
+      const query = venueSearch.value.toLowerCase().trim();
+      venueOptions.forEach((option) => option.classList.toggle('search-hidden', !option.dataset.search.includes(query)));
+    });
     date.addEventListener('change', loadAvailability);
-    start.addEventListener('change', fillEndOptions);
     updateVenueOptions();
   </script>
 </body>
