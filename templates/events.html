@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cari Event — MabarBola</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="events-page">
+  <header class="site-header">
+    <nav class="navbar shell" aria-label="Navigasi utama">
+      <a class="logo" href="/" aria-label="MabarBola beranda"><span class="logo-ball">⚽</span><span>Mabar<span class="logo-green">Bola</span></span></a>
+      <div class="nav-links">
+        <a href="/">Beranda</a>
+        <a class="current" href="{{ url_for('events') }}">Cari Event</a>
+        <a href="/#lapangan">Lapangan</a>
+        <a href="/#cara-kerja">Cara Kerja</a>
+      </div>
+      <div class="nav-actions">
+        {% if current_user %}
+          <a class="profile-avatar" href="{{ url_for('profile') }}" aria-label="Buka profil {{ current_user.nama }}">
+            {% if current_user.avatar_filename %}<img src="{{ url_for('avatar_file', filename=current_user.avatar_filename) }}" alt="Foto profil">{% else %}<span>{{ user_initials(current_user.nama) }}</span>{% endif %}
+          </a>
+        {% else %}
+          <a class="button button-light" href="/?auth=login">Masuk</a>
+        {% endif %}
+        <a class="button button-red" href="{{ url_for('create_event') }}">Buat Event <span>↗</span></a>
+      </div>
+      <a class="menu-toggle" href="/" aria-label="Kembali ke beranda">☰</a>
+    </nav>
+  </header>
+
+  <main class="events-main shell">
+    <div class="events-heading">
+      <div><p class="overline">Temukan kegiatan</p><h1>Cari Event</h1><p>Pilih kegiatan dan temukan teman main di sekitarmu.</p></div>
+      <a class="text-link" href="/">Beranda <span>↗</span></a>
+    </div>
+    <div class="event-toolbar">
+      <label class="event-search"><span>⌕</span><input id="event-search" type="search" placeholder="Cari nama kegiatan atau lokasi..." autocomplete="off"></label>
+      <select id="event-filter" aria-label="Filter jenis olahraga"><option value="">Semua olahraga</option><option value="Futsal">Futsal</option><option value="Sepakbola">Sepakbola</option></select>
+    </div>
+    <div class="events-grid" id="events-grid">
+      {% for event in events %}
+        <a class="event-card" href="{{ url_for('event_detail', event_id=event.id) }}" data-search="{{ (event.nama_kegiatan ~ ' ' ~ event.lokasi)|lower }}" data-sport="{{ event.jenis_olahraga }}">
+          <span class="event-sport">{{ event.jenis_olahraga }}</span>
+          <h2>{{ event.nama_kegiatan }}</h2>
+          <div class="event-summary"><span>⌖</span>{{ event.lokasi }}</div>
+          <div class="event-summary"><span>◷</span>{{ event.tanggal }} · {{ event.jam_mulai }}–{{ event.jam_selesai }}</div>
+        </a>
+      {% else %}
+        <div class="events-empty"><strong>Belum ada event.</strong><p>Jadilah yang pertama membuat kegiatan mabar.</p><a class="button button-red" href="{{ url_for('create_event') }}">Buat Event</a></div>
+      {% endfor %}
+    </div>
+    <p class="events-no-result" id="events-no-result" hidden>Event yang kamu cari tidak ditemukan.</p>
+  </main>
+
+  <script>
+    const search = document.querySelector('#event-search');
+    const filter = document.querySelector('#event-filter');
+    const noResult = document.querySelector('#events-no-result');
+    function filterEvents() {
+      const query = search.value.toLowerCase().trim();
+      const sport = filter.value;
+      let visible = 0;
+      document.querySelectorAll('.event-card').forEach((card) => {
+        const match = card.dataset.search.includes(query) && (!sport || card.dataset.sport === sport);
+        card.hidden = !match;
+        if (match) visible += 1;
+      });
+      noResult.hidden = visible !== 0 || !document.querySelector('.event-card');
+    }
+    search.addEventListener('input', filterEvents);
+    filter.addEventListener('change', filterEvents);
+  </script>
+</body>
+</html>

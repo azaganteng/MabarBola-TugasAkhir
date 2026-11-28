@@ -19,7 +19,7 @@
       </a>
       <div class="nav-links">
         <a class="current" href="#beranda">Beranda</a>
-        <a href="#event">Cari Event</a>
+         <a href="{{ url_for('events') }}">Cari Event</a>
         <a href="#lapangan">Lapangan</a>
         <a href="#cara-kerja">Cara Kerja</a>
       </div>
@@ -35,7 +35,7 @@
         {% else %}
           <button class="button button-light" id="auth-open" type="button">Masuk</button>
         {% endif %}
-        <button class="button button-dark" type="button" data-placeholder="Fitur pembuatan event belum tersedia">Buat Event <span>↗</span></button>
+         <a class="button button-dark" href="{{ url_for('create_event') }}">Buat Event <span>↗</span></a>
       </div>
       <button class="menu-toggle" type="button" aria-label="Buka menu">☰</button>
     </nav>
@@ -51,7 +51,7 @@
           <h1>Teman mainmu,<br><span>tinggal cari.</span></h1>
           <p>Temukan event sepakbola dan futsal di sekitarmu. Gabung, kenalan, dan main bareng tanpa ribet.</p>
           <div class="hero-actions">
-            <a class="button button-lime" href="#event">Cari Event <span>↗</span></a>
+             <a class="button button-lime" href="{{ url_for('events') }}">Cari Event <span>↗</span></a>
             <a class="button button-outline" href="#cara-kerja">Pelajari cara kerja</a>
           </div>
         </div>
@@ -97,7 +97,7 @@
       </div>
     </section>
 
-    <section class="cta shell"><div><p class="overline">Punya rencana main?</p><h2>Bikin event pertamamu<br>dan ajak mereka.</h2></div><button class="button button-lime" type="button" data-placeholder="Fitur pembuatan event belum tersedia">Buat Event <span>↗</span></button></section>
+    <section class="cta shell"><div><p class="overline">Punya rencana main?</p><h2>Bikin event pertamamu<br>dan ajak mereka.</h2></div><a class="button button-lime" href="{{ url_for('create_event') }}">Buat Event <span>↗</span></a></section>
   </main>
 
   <footer class="footer"><div class="shell footer-inner"><a class="logo" href="/"><span class="logo-ball">⚽</span><span>Mabar<span class="logo-green">Bola</span></span></a><p>Temukan teman main. Buat momen baru.</p><span class="copyright">© 2026 MabarBola</span></div></footer>
@@ -172,6 +172,9 @@
       authModal.hidden = false;
       document.body.classList.add('modal-open');
     });
+    if (new URLSearchParams(window.location.search).get('auth') === 'login') {
+      document.querySelector('#auth-open').click();
+    }
     document.querySelector('#auth-close').addEventListener('click', closeAuth);
     authModal.addEventListener('click', (event) => { if (event.target === authModal) closeAuth(); });
     document.querySelectorAll('[data-auth-view]').forEach((button) => button.addEventListener('click', () => showAuthView(button.dataset.authView)));

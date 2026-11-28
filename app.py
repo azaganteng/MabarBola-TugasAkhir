@@ -1,6 +1,7 @@
 import csv
 import os
 import uuid
+from functools import wraps
 from pathlib import Path
 
 from flask import Flask, jsonify, redirect, render_template, request, send_from_directory, session, url_for
@@ -52,6 +53,166 @@ def inject_template_helpers():
 
 def logged_in_user():
     return session.get("user")
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped_view(*args, **kwargs):
+        if not logged_in_user():
+            return redirect(url_for("index"))
+        return view(*args, **kwargs)
+
+    return wrapped_view
+
+
+@app.route("/events")
+def events():
+    connection = get_db()
+    event_rows = connection.execute(
+        """
+        SELECT events.*, users.nama AS creator_name,
+               COUNT(event_participants.id) AS participant_count
+        FROM events
+        JOIN users ON users.id = events.creator_id
+        LEFT JOIN event_participants ON event_participants.event_id = events.id
+        GROUP BY events.id
+        ORDER BY events.tanggal ASC, events.jam_mulai ASC
+        """
+    ).fetchall()
+    connection.close()
+    return render_template("events.html", events=event_rows, current_user=logged_in_user())
+
+
+@app.route("/events/create", methods=["GET", "POST"])
+@login_required
+def create_event():
+    error = None
+    if request.method == "POST":
+        data = request.form
+        nama_kegiatan = data.get("nama_kegiatan", "").strip()
+        jenis_olahraga = data.get("jenis_olahraga", "").strip()
+        tanggal = data.get("tanggal", "").strip()
+        jam_mulai = data.get("jam_mulai", "").strip()
+        jam_selesai = data.get("jam_selesai", "").strip()
+        lokasi = data.get("lokasi", "").strip()
+        deskripsi = data.get("deskripsi", "").strip()
+
+        try:
+            maksimal_peserta = int(data.get("maksimal_peserta", "0"))
+        except ValueError:
+            maksimal_peserta = 0
+
+        if not all([nama_kegiatan, jenis_olahraga, tanggal, jam_mulai, jam_selesai, lokasi]):
+            error = "Semua kolom wajib diisi kecuali deskripsi."
+        elif maksimal_peserta < 2:
+            error = "Maksimal peserta minimal 2 orang."
+        elif jam_selesai <= jam_mulai:
+            error = "Jam selesai harus setelah jam mulai."
+        else:
+            connection = get_db()
+            cursor = connection.execute(
+                """
+                INSERT INTO events
+                (creator_id, nama_kegiatan, jenis_olahraga, tanggal, jam_mulai,
+                 jam_selesai, lokasi, maksimal_peserta, deskripsi)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    logged_in_user()["id"], nama_kegiatan, jenis_olahraga, tanggal,
+                    jam_mulai, jam_selesai, lokasi, maksimal_peserta, deskripsi,
+                ),
+            )
+            connection.commit()
+            event_id = cursor.lastrowid
+            connection.close()
+            return redirect(url_for("event_detail", event_id=event_id))
+
+    return render_template("event_form.html", error=error, current_user=logged_in_user())
+
+
+@app.route("/events/<int:event_id>")
+def event_detail(event_id):
+    connection = get_db()
+    event = connection.execute(
+        """
+        SELECT events.*, users.nama AS creator_name,
+               COUNT(event_participants.id) AS participant_count
+        FROM events
+        JOIN users ON users.id = events.creator_id
+        LEFT JOIN event_participants ON event_participants.event_id = events.id
+        WHERE events.id = ?
+        GROUP BY events.id
+        """,
+        (event_id,),
+    ).fetchone()
+    if event is None:
+        connection.close()
+        return "Event tidak ditemukan.", 404
+
+    participants = connection.execute(
+        """
+        SELECT users.nama, users.avatar_filename
+        FROM event_participants
+        JOIN users ON users.id = event_participants.user_id
+        WHERE event_participants.event_id = ?
+        ORDER BY event_participants.joined_at ASC
+        """,
+        (event_id,),
+    ).fetchall()
+    current_user = logged_in_user()
+    has_joined = False
+    if current_user:
+        has_joined = connection.execute(
+            "SELECT 1 FROM event_participants WHERE event_id = ? AND user_id = ?",
+            (event_id, current_user["id"]),
+        ).fetchone() is not None
+    connection.close()
+    return render_template(
+        "event_detail.html",
+        event=event,
+        participants=participants,
+        has_joined=has_joined,
+        current_user=current_user,
+    )
+
+
+@app.post("/events/<int:event_id>/join")
+@login_required
+def join_event(event_id):
+    connection = get_db()
+    event = connection.execute(
+        "SELECT creator_id, maksimal_peserta FROM events WHERE id = ?", (event_id,)
+    ).fetchone()
+    if event is None:
+        connection.close()
+        return "Event tidak ditemukan.", 404
+    if event["creator_id"] == logged_in_user()["id"]:
+        connection.close()
+        return redirect(url_for("event_detail", event_id=event_id))
+    count = connection.execute(
+        "SELECT COUNT(*) FROM event_participants WHERE event_id = ?", (event_id,)
+    ).fetchone()[0]
+    if count < event["maksimal_peserta"]:
+        connection.execute(
+            "INSERT OR IGNORE INTO event_participants (event_id, user_id) VALUES (?, ?)",
+            (event_id, logged_in_user()["id"]),
+        )
+        connection.commit()
+    connection.close()
+    return redirect(url_for("event_detail", event_id=event_id))
+
+
+@app.post("/events/<int:event_id>/leave")
+@login_required
+def leave_event(event_id):
+    connection = get_db()
+    connection.execute(
+        "DELETE FROM event_participants WHERE event_id = ? AND user_id = ?",
+        (event_id, logged_in_user()["id"]),
+    )
+    connection.commit()
+    connection.close()
+    return redirect(url_for("event_detail", event_id=event_id))
 
 
 @app.route("/profile", methods=["GET", "POST"])

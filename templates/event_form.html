@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Buat Event — MabarBola</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="events-page">
+  <header class="site-header"><nav class="navbar shell"><a class="logo" href="/"><span class="logo-ball">⚽</span><span>Mabar<span class="logo-green">Bola</span></span></a><a class="profile-back" href="{{ url_for('events') }}">Kembali ke event</a></nav></header>
+  <main class="event-form-main shell">
+    <section class="event-form-card">
+      <p class="overline">Buat kegiatan baru</p><h1>Buat Event</h1><p class="form-intro">Ajak komunitas untuk bermain bersama.</p>
+      {% if error %}<div class="profile-message error">{{ error }}</div>{% endif %}
+      <form method="post" class="event-form">
+        <label for="nama_kegiatan">Nama kegiatan</label><input id="nama_kegiatan" name="nama_kegiatan" type="text" placeholder="Contoh: Futsal Jumat Malam" required value="{{ request.form.get('nama_kegiatan', '') }}">
+        <div class="form-two-columns"><div><label for="jenis_olahraga">Olahraga</label><select id="jenis_olahraga" name="jenis_olahraga" required><option value="">Pilih olahraga</option><option>Futsal</option><option>Sepakbola</option></select></div><div><label for="maksimal_peserta">Maksimal peserta</label><input id="maksimal_peserta" name="maksimal_peserta" type="number" min="2" placeholder="10" required value="{{ request.form.get('maksimal_peserta', '') }}"></div></div>
+        <label for="lokasi">Lokasi</label><input id="lokasi" name="lokasi" type="text" placeholder="Nama lapangan atau alamat" required value="{{ request.form.get('lokasi', '') }}">
+        <div class="form-two-columns"><div><label for="tanggal">Tanggal</label><input id="tanggal" name="tanggal" type="date" required value="{{ request.form.get('tanggal', '') }}"></div><div><label for="jam_mulai">Jam mulai</label><input id="jam_mulai" name="jam_mulai" type="time" required value="{{ request.form.get('jam_mulai', '') }}"></div></div>
+        <label for="jam_selesai">Jam selesai</label><input id="jam_selesai" name="jam_selesai" type="time" required value="{{ request.form.get('jam_selesai', '') }}">
+        <label for="deskripsi">Deskripsi <span>(opsional)</span></label><textarea id="deskripsi" name="deskripsi" rows="4" placeholder="Tambahkan informasi untuk peserta...">{{ request.form.get('deskripsi', '') }}</textarea>
+        <button class="button button-red" type="submit">Buat Event <span>↗</span></button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
