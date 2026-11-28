@@ -1,4 +1,3 @@
-import csv
 import os
 import uuid
 from functools import wraps
@@ -12,7 +11,6 @@ from database import get_db, init_db
 
 
 BASE_DIR = Path(__file__).resolve().parent
-DATASET_PATH = BASE_DIR / "Dataset" / "dataset_futsal_sepakbola_jogja_sleman.csv"
 AVATAR_FOLDER = BASE_DIR / "static" / "uploads" / "avatars"
 ALLOWED_AVATAR_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
 
@@ -21,19 +19,6 @@ app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "mabarbola-development-k
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
 AVATAR_FOLDER.mkdir(parents=True, exist_ok=True)
 init_db()
-
-
-def load_fields():
-    """Load venue data from the project CSV dataset."""
-    with DATASET_PATH.open(encoding="utf-8-sig", newline="") as file:
-        return [
-            {
-                **row,
-                "latitude": float(row["latitude"]),
-                "longitude": float(row["longitude"]),
-            }
-            for row in csv.DictReader(file)
-        ]
 
 
 @app.route("/")
@@ -70,10 +55,12 @@ def events():
     connection = get_db()
     event_rows = connection.execute(
         """
-        SELECT events.*, users.nama AS creator_name,
+        SELECT events.*, COALESCE(venues.nama, events.lokasi) AS lokasi,
+               users.nama AS creator_name,
                COUNT(event_participants.id) AS participant_count
         FROM events
         JOIN users ON users.id = events.creator_id
+        LEFT JOIN venues ON venues.id = events.venue_id
         LEFT JOIN event_participants ON event_participants.event_id = events.id
         GROUP BY events.id
         ORDER BY events.tanggal ASC, events.jam_mulai ASC
@@ -87,6 +74,9 @@ def events():
 @login_required
 def create_event():
     error = None
+    connection = get_db()
+    venues = connection.execute("SELECT * FROM venues ORDER BY nama").fetchall()
+    connection.close()
     if request.method == "POST":
         data = request.form
         nama_kegiatan = data.get("nama_kegiatan", "").strip()
@@ -94,7 +84,7 @@ def create_event():
         tanggal = data.get("tanggal", "").strip()
         jam_mulai = data.get("jam_mulai", "").strip()
         jam_selesai = data.get("jam_selesai", "").strip()
-        lokasi = data.get("lokasi", "").strip()
+        venue_id = data.get("venue_id", "").strip()
         deskripsi = data.get("deskripsi", "").strip()
 
         try:
@@ -102,32 +92,51 @@ def create_event():
         except ValueError:
             maksimal_peserta = 0
 
-        if not all([nama_kegiatan, jenis_olahraga, tanggal, jam_mulai, jam_selesai, lokasi]):
+        selected_venue = next((venue for venue in venues if venue["id"] == venue_id), None)
+        if not all([nama_kegiatan, jenis_olahraga, tanggal, jam_mulai, jam_selesai, venue_id]):
             error = "Semua kolom wajib diisi kecuali deskripsi."
+        elif selected_venue is None:
+            error = "Lapangan yang dipilih tidak tersedia."
+        elif selected_venue["jenis"].lower() not in {jenis_olahraga.lower(), "keduanya"}:
+            error = "Jenis olahraga tidak sesuai dengan lapangan yang dipilih."
         elif maksimal_peserta < 2:
             error = "Maksimal peserta minimal 2 orang."
         elif jam_selesai <= jam_mulai:
             error = "Jam selesai harus setelah jam mulai."
         else:
             connection = get_db()
-            cursor = connection.execute(
+            conflict = connection.execute(
                 """
-                INSERT INTO events
-                (creator_id, nama_kegiatan, jenis_olahraga, tanggal, jam_mulai,
-                 jam_selesai, lokasi, maksimal_peserta, deskripsi)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                SELECT 1 FROM events
+                WHERE venue_id = ? AND tanggal = ?
+                  AND jam_mulai < ? AND jam_selesai > ?
+                LIMIT 1
                 """,
-                (
-                    logged_in_user()["id"], nama_kegiatan, jenis_olahraga, tanggal,
-                    jam_mulai, jam_selesai, lokasi, maksimal_peserta, deskripsi,
-                ),
-            )
-            connection.commit()
-            event_id = cursor.lastrowid
-            connection.close()
-            return redirect(url_for("event_detail", event_id=event_id))
+                (venue_id, tanggal, jam_selesai, jam_mulai),
+            ).fetchone()
+            if conflict:
+                error = "Jadwal lapangan tersebut sudah digunakan pada jam yang dipilih."
+                connection.close()
+            else:
+                cursor = connection.execute(
+                    """
+                    INSERT INTO events
+                    (creator_id, venue_id, nama_kegiatan, jenis_olahraga, tanggal,
+                     jam_mulai, jam_selesai, lokasi, maksimal_peserta, deskripsi)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        logged_in_user()["id"], venue_id, nama_kegiatan, jenis_olahraga,
+                        tanggal, jam_mulai, jam_selesai, selected_venue["nama"],
+                        maksimal_peserta, deskripsi,
+                    ),
+                )
+                connection.commit()
+                event_id = cursor.lastrowid
+                connection.close()
+                return redirect(url_for("event_detail", event_id=event_id))
 
-    return render_template("event_form.html", error=error, current_user=logged_in_user())
+    return render_template("event_form.html", error=error, venues=venues, current_user=logged_in_user())
 
 
 @app.route("/events/<int:event_id>")
@@ -135,10 +144,12 @@ def event_detail(event_id):
     connection = get_db()
     event = connection.execute(
         """
-        SELECT events.*, users.nama AS creator_name,
+        SELECT events.*, COALESCE(venues.nama, events.lokasi) AS lokasi,
+               venues.alamat AS venue_address, users.nama AS creator_name,
                COUNT(event_participants.id) AS participant_count
         FROM events
         JOIN users ON users.id = events.creator_id
+        LEFT JOIN venues ON venues.id = events.venue_id
         LEFT JOIN event_participants ON event_participants.event_id = events.id
         WHERE events.id = ?
         GROUP BY events.id
@@ -338,7 +349,9 @@ def logout_page():
 @app.route("/api/lapangan")
 def fields_api():
     """Return fields, optionally filtered by type or search query."""
-    fields = load_fields()
+    connection = get_db()
+    fields = [dict(field) for field in connection.execute("SELECT * FROM venues ORDER BY nama").fetchall()]
+    connection.close()
     jenis = request.args.get("jenis", "Semua").strip().lower()
     query = request.args.get("q", "").strip().lower()
 
@@ -357,6 +370,31 @@ def fields_api():
         ]
 
     return jsonify(fields)
+
+
+@app.get("/api/venues/<venue_id>/availability")
+def venue_availability(venue_id):
+    tanggal = request.args.get("date", "").strip()
+    connection = get_db()
+    venue = connection.execute("SELECT * FROM venues WHERE id = ?", (venue_id,)).fetchone()
+    if venue is None:
+        connection.close()
+        return jsonify(error="Lapangan tidak ditemukan."), 404
+    booked_events = connection.execute(
+        """
+        SELECT jam_mulai, jam_selesai FROM events
+        WHERE venue_id = ? AND tanggal = ?
+        ORDER BY jam_mulai
+        """,
+        (venue_id, tanggal),
+    ).fetchall()
+    connection.close()
+    booked = []
+    for event in booked_events:
+        start = int(event["jam_mulai"][:2])
+        end = int(event["jam_selesai"][:2])
+        booked.extend(f"{hour:02d}:00" for hour in range(start, end))
+    return jsonify(jam_buka=venue["jam_buka"], jam_tutup=venue["jam_tutup"], booked=booked)
 
 
 @app.errorhandler(FileNotFoundError)

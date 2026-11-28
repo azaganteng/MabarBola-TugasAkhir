@@ -1,9 +1,11 @@
+import csv
 import sqlite3
 from pathlib import Path
 
 
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE_PATH = BASE_DIR / "mabarbola.db"
+DATASET_PATH = BASE_DIR / "Dataset" / "dataset_futsal_sepakbola_jogja_sleman.csv"
 
 
 def get_db():
@@ -31,9 +33,41 @@ def init_db():
         connection.execute("ALTER TABLE users ADD COLUMN avatar_filename TEXT")
     connection.execute(
         """
+        CREATE TABLE IF NOT EXISTS venues (
+            id TEXT PRIMARY KEY,
+            nama TEXT NOT NULL,
+            alamat TEXT NOT NULL,
+            kota TEXT NOT NULL,
+            jenis TEXT NOT NULL,
+            latitude REAL NOT NULL,
+            longitude REAL NOT NULL,
+            jam_buka TEXT NOT NULL DEFAULT '07:00',
+            jam_tutup TEXT NOT NULL DEFAULT '24:00'
+        )
+        """
+    )
+    if connection.execute("SELECT COUNT(*) FROM venues").fetchone()[0] == 0:
+        with DATASET_PATH.open(encoding="utf-8-sig", newline="") as file:
+            connection.executemany(
+                """
+                INSERT INTO venues
+                (id, nama, alamat, kota, jenis, latitude, longitude)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        row["id"], row["nama"], row["alamat"], row["kota"], row["jenis"],
+                        float(row["latitude"]), float(row["longitude"]),
+                    )
+                    for row in csv.DictReader(file)
+                ],
+            )
+    connection.execute(
+        """
         CREATE TABLE IF NOT EXISTS events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             creator_id INTEGER NOT NULL,
+            venue_id TEXT,
             nama_kegiatan TEXT NOT NULL,
             jenis_olahraga TEXT NOT NULL,
             tanggal TEXT NOT NULL,
@@ -45,6 +79,16 @@ def init_db():
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (creator_id) REFERENCES users (id) ON DELETE CASCADE
         )
+        """
+    )
+    event_columns = [row[1] for row in connection.execute("PRAGMA table_info(events)").fetchall()]
+    if "venue_id" not in event_columns:
+        connection.execute("ALTER TABLE events ADD COLUMN venue_id TEXT")
+    connection.execute(
+        """
+        UPDATE events
+        SET venue_id = (SELECT venues.id FROM venues WHERE venues.nama = events.lokasi)
+        WHERE venue_id IS NULL
         """
     )
     connection.execute(
