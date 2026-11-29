@@ -43,7 +43,7 @@
        </section>
        {% endif %}
        <div class="detail-actions">
-          {% if participation_status == 'approved' and event.status != 'cancelled' %}<a class="button button-dark" href="{{ url_for('event_chat', event_id=event.id) }}">Buka Chat Group <span>↗</span></a>{% endif %}
+          {% if participation_status == 'approved' and event.status in ['open', 'closed', 'ongoing'] %}<a class="button button-dark" href="{{ url_for('event_chat', event_id=event.id) }}">Buka Chat Group <span>↗</span></a>{% endif %}
           {% if current_user and current_user.id == event.creator_id %}
             {% if event.status == 'open' %}<form method="post" action="{{ url_for('close_event', event_id=event.id) }}"><button class="button button-red" type="submit">Tutup pendaftaran</button></form>{% endif %}
             {% if event.status == 'closed' %}<form method="post" action="{{ url_for('reopen_event', event_id=event.id) }}"><button class="button button-light" type="submit">Buka kembali</button></form><form method="post" action="{{ url_for('start_event', event_id=event.id) }}"><button class="button button-red" type="submit">Mulai permainan</button></form>{% endif %}

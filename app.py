@@ -46,7 +46,7 @@ def inject_template_helpers():
                 JOIN event_participants ON event_participants.event_id = events.id
                 WHERE event_participants.user_id = %s
                   AND event_participants.status = 'approved'
-                  AND events.status <> 'cancelled'
+                  AND events.status IN ('open', 'closed', 'ongoing')
                 ORDER BY events.tanggal DESC, events.jam_mulai DESC
                 """,
                 (current_user["id"],),
@@ -241,6 +241,8 @@ def approved_event_member(event_id, user_id):
         (event_id, user_id),
     ).fetchone()
     connection.close()
+    if event and event["status"] not in {"open", "closed", "ongoing"}:
+        return None
     return event
 
 
