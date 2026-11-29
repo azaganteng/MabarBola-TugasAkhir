@@ -68,13 +68,17 @@ def get_db():
 
 
 def init_db():
-    server = _connect_server()
-    server.cursor().execute(
-        f"CREATE DATABASE IF NOT EXISTS `{DB_NAME}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-    )
-    server.close()
+    try:
+        server = _connect_server()
+        server.cursor().execute(
+            f"CREATE DATABASE IF NOT EXISTS `{DB_NAME}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+        )
+        server.close()
+    except Exception:
+        pass  # di hosting, database sudah dibuat lewat cPanel
 
     connection = get_db()
+    ...
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS users (
