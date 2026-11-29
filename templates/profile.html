@@ -35,10 +35,27 @@
       {% if error %}<div class="profile-message error">{{ error }}</div>{% endif %}
 
       <form class="avatar-form" method="post" enctype="multipart/form-data">
+        <input type="hidden" name="action" value="avatar">
         <label for="avatar">Foto profil</label>
         <input id="avatar" name="avatar" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" required>
         <small>JPG, PNG, atau WEBP. Maksimal 4 MB.</small>
         <button class="button button-red" type="submit">Simpan foto</button>
+      </form>
+
+      <form class="profile-form" method="post">
+        <input type="hidden" name="action" value="details">
+        <label for="profile-name">Nama</label>
+        <input id="profile-name" name="nama" type="text" value="{{ current_user.nama }}" autocomplete="name" required>
+        <label for="profile-email">Email</label>
+        <input id="profile-email" name="email" type="email" value="{{ current_user.email }}" autocomplete="email" required>
+        <div class="profile-form-divider">Ubah password <span>(opsional)</span></div>
+        <label for="current-password">Password saat ini</label>
+        <input id="current-password" name="current_password" type="password" autocomplete="current-password" placeholder="Wajib diisi jika mengganti password">
+        <label for="new-password">Password baru</label>
+        <input id="new-password" name="new_password" type="password" autocomplete="new-password" placeholder="Minimal 6 karakter">
+        <label for="confirm-password">Konfirmasi password baru</label>
+        <input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password">
+        <button class="button button-red" type="submit">Simpan perubahan</button>
       </form>
 
       <form method="post" action="{{ url_for('logout_page') }}">

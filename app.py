@@ -60,16 +60,16 @@ def events():
         SELECT events.*, COALESCE(venues.nama, events.lokasi) AS lokasi,
                users.nama AS creator_name, users.avatar_filename AS creator_avatar,
                SUM(CASE WHEN event_participants.status = 'approved' THEN 1 ELSE 0 END) AS participant_count,
-               CASE WHEN events.creator_id = ? THEN 1 ELSE 0 END AS is_owner,
+               CASE WHEN events.creator_id = %s THEN 1 ELSE 0 END AS is_owner,
                CASE WHEN EXISTS (
                    SELECT 1 FROM event_participants viewer_join
                    WHERE viewer_join.event_id = events.id
-                     AND viewer_join.user_id = ? AND viewer_join.status = 'approved'
+                     AND viewer_join.user_id = %s AND viewer_join.status = 'approved'
                ) THEN 1 ELSE 0 END AS is_joined,
                CASE WHEN EXISTS (
                    SELECT 1 FROM event_participants viewer_pending
                    WHERE viewer_pending.event_id = events.id
-                     AND viewer_pending.user_id = ? AND viewer_pending.status = 'pending'
+                     AND viewer_pending.user_id = %s AND viewer_pending.status = 'pending'
                ) THEN 1 ELSE 0 END AS is_pending
         FROM events
         JOIN users ON users.id = events.creator_id
@@ -91,7 +91,7 @@ def events():
                 SELECT users.id, users.nama, users.avatar_filename
                 FROM event_participants
                 JOIN users ON users.id = event_participants.user_id
-                WHERE event_participants.event_id = ? AND event_participants.status = 'approved'
+                WHERE event_participants.event_id = %s AND event_participants.status = 'approved'
                 ORDER BY event_participants.joined_at ASC
                 LIMIT 5
                 """,
@@ -137,14 +137,14 @@ def create_event():
         elif jam_selesai <= jam_mulai:
             error = "Jam selesai harus setelah jam mulai."
         elif jam_mulai < selected_venue["jam_buka"] or jam_selesai > selected_venue["jam_tutup"]:
-            error = f"Jam operasional lapangan adalah {selected_venue['jam_buka']}–{selected_venue['jam_tutup']}."
+            error = f"Jam operasional lapangan adalah {selected_venue['jam_buka']}â€“{selected_venue['jam_tutup']}."
         else:
             connection = get_db()
             conflict = connection.execute(
                 """
                 SELECT 1 FROM events
-                WHERE venue_id = ? AND tanggal = ?
-                  AND jam_mulai < ? AND jam_selesai > ?
+                WHERE venue_id = %s AND tanggal = %s
+                  AND jam_mulai < %s AND jam_selesai > %s
                 LIMIT 1
                 """,
                 (venue_id, tanggal, jam_selesai, jam_mulai),
@@ -158,7 +158,7 @@ def create_event():
                     INSERT INTO events
                     (creator_id, venue_id, nama_kegiatan, jenis_olahraga, tanggal,
                      jam_mulai, jam_selesai, lokasi, maksimal_peserta, deskripsi)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         logged_in_user()["id"], venue_id, nama_kegiatan, jenis_olahraga,
@@ -166,15 +166,15 @@ def create_event():
                         maksimal_peserta, deskripsi,
                     ),
                 )
+                event_id = cursor.lastrowid
                 connection.execute(
                     """
                     INSERT INTO event_participants (event_id, user_id, status, approved_at)
-                    VALUES (?, ?, 'approved', CURRENT_TIMESTAMP)
+                    VALUES (%s, %s, 'approved', CURRENT_TIMESTAMP)
                     """,
                     (event_id, logged_in_user()["id"]),
                 )
                 connection.commit()
-                event_id = cursor.lastrowid
                 connection.close()
                 return redirect(url_for("event_detail", event_id=event_id))
 
@@ -194,7 +194,7 @@ def event_detail(event_id):
         JOIN users ON users.id = events.creator_id
         LEFT JOIN venues ON venues.id = events.venue_id
         LEFT JOIN event_participants ON event_participants.event_id = events.id
-        WHERE events.id = ?
+        WHERE events.id = %s
         GROUP BY events.id
         """,
         (event_id,),
@@ -208,8 +208,8 @@ def event_detail(event_id):
         SELECT users.id, users.nama, users.avatar_filename
         FROM event_participants
         JOIN users ON users.id = event_participants.user_id
-        WHERE event_participants.event_id = ? AND event_participants.status = 'approved'
-        ORDER BY CASE WHEN event_participants.user_id = (SELECT creator_id FROM events WHERE id = ?) THEN 0 ELSE 1 END,
+        WHERE event_participants.event_id = %s AND event_participants.status = 'approved'
+        ORDER BY CASE WHEN event_participants.user_id = (SELECT creator_id FROM events WHERE id = %s) THEN 0 ELSE 1 END,
                  event_participants.joined_at ASC
         """,
         (event_id, event_id),
@@ -219,7 +219,7 @@ def event_detail(event_id):
         SELECT users.id, users.nama, users.email, users.avatar_filename, event_participants.joined_at
         FROM event_participants
         JOIN users ON users.id = event_participants.user_id
-        WHERE event_participants.event_id = ? AND event_participants.status = 'pending'
+        WHERE event_participants.event_id = %s AND event_participants.status = 'pending'
         ORDER BY event_participants.joined_at ASC
         """,
         (event_id,),
@@ -229,7 +229,7 @@ def event_detail(event_id):
     participation_status = None
     if current_user:
         participation = connection.execute(
-            "SELECT status FROM event_participants WHERE event_id = ? AND user_id = ?",
+            "SELECT status FROM event_participants WHERE event_id = %s AND user_id = %s",
             (event_id, current_user["id"]),
         ).fetchone()
         participation_status = participation["status"] if participation else None
@@ -251,7 +251,7 @@ def event_detail(event_id):
 def join_event(event_id):
     connection = get_db()
     event = connection.execute(
-        "SELECT creator_id, maksimal_peserta FROM events WHERE id = ?", (event_id,)
+        "SELECT creator_id, maksimal_peserta FROM events WHERE id = %s", (event_id,)
     ).fetchone()
     if event is None:
         connection.close()
@@ -260,15 +260,15 @@ def join_event(event_id):
         connection.close()
         return redirect(url_for("event_detail", event_id=event_id))
     count = connection.execute(
-        "SELECT COUNT(*) FROM event_participants WHERE event_id = ? AND status = 'approved'", (event_id,)
-    ).fetchone()[0]
+        "SELECT COUNT(*) AS total FROM event_participants WHERE event_id = %s AND status = 'approved'", (event_id,)
+    ).fetchone()["total"]
     if count < event["maksimal_peserta"]:
         connection.execute(
             """
             INSERT INTO event_participants (event_id, user_id, status)
-            VALUES (?, ?, 'pending')
-            ON CONFLICT(event_id, user_id) DO UPDATE SET
-                status = 'pending', approved_at = NULL, joined_at = CURRENT_TIMESTAMP
+            VALUES (%s, %s, 'pending')
+            ON DUPLICATE KEY UPDATE
+                status = VALUES(status), approved_at = NULL, joined_at = CURRENT_TIMESTAMP
             """,
             (event_id, logged_in_user()["id"]),
         )
@@ -282,7 +282,7 @@ def join_event(event_id):
 def leave_event(event_id):
     connection = get_db()
     connection.execute(
-        "DELETE FROM event_participants WHERE event_id = ? AND user_id = ?",
+        "DELETE FROM event_participants WHERE event_id = %s AND user_id = %s",
         (event_id, logged_in_user()["id"]),
     )
     connection.commit()
@@ -292,7 +292,7 @@ def leave_event(event_id):
 
 def event_owner(event_id, user_id):
     connection = get_db()
-    event = connection.execute("SELECT creator_id FROM events WHERE id = ?", (event_id,)).fetchone()
+    event = connection.execute("SELECT creator_id FROM events WHERE id = %s", (event_id,)).fetchone()
     connection.close()
     return event is not None and event["creator_id"] == user_id
 
@@ -303,16 +303,16 @@ def approve_applicant(event_id, user_id):
     if not event_owner(event_id, logged_in_user()["id"]):
         return "Akses ditolak.", 403
     connection = get_db()
-    event = connection.execute("SELECT maksimal_peserta FROM events WHERE id = ?", (event_id,)).fetchone()
+    event = connection.execute("SELECT maksimal_peserta FROM events WHERE id = %s", (event_id,)).fetchone()
     approved_count = connection.execute(
-        "SELECT COUNT(*) FROM event_participants WHERE event_id = ? AND status = 'approved'", (event_id,)
-    ).fetchone()[0]
+        "SELECT COUNT(*) AS total FROM event_participants WHERE event_id = %s AND status = 'approved'", (event_id,)
+    ).fetchone()["total"]
     if approved_count < event["maksimal_peserta"]:
         connection.execute(
             """
             UPDATE event_participants
             SET status = 'approved', approved_at = CURRENT_TIMESTAMP
-            WHERE event_id = ? AND user_id = ? AND status = 'pending'
+            WHERE event_id = %s AND user_id = %s AND status = 'pending'
             """,
             (event_id, user_id),
         )
@@ -328,7 +328,7 @@ def reject_applicant(event_id, user_id):
         return "Akses ditolak.", 403
     connection = get_db()
     connection.execute(
-        "UPDATE event_participants SET status = 'rejected' WHERE event_id = ? AND user_id = ? AND status = 'pending'",
+        "UPDATE event_participants SET status = 'rejected' WHERE event_id = %s AND user_id = %s AND status = 'pending'",
         (event_id, user_id),
     )
     connection.commit()
@@ -340,14 +340,14 @@ def reject_applicant(event_id, user_id):
 def public_profile(user_id):
     connection = get_db()
     user = connection.execute(
-        "SELECT id, nama, email, avatar_filename, created_at FROM users WHERE id = ?", (user_id,)
+        "SELECT id, nama, email, avatar_filename, created_at FROM users WHERE id = %s", (user_id,)
     ).fetchone()
     if user is None:
         connection.close()
         return "Profil tidak ditemukan.", 404
     event_count = connection.execute(
-        "SELECT COUNT(*) FROM event_participants WHERE user_id = ? AND status = 'approved'", (user_id,)
-    ).fetchone()[0]
+        "SELECT COUNT(*) AS total FROM event_participants WHERE user_id = %s AND status = 'approved'", (user_id,)
+    ).fetchone()["total"]
     connection.close()
     return render_template("public_profile.html", user=user, event_count=event_count, current_user=logged_in_user())
 
@@ -361,34 +361,78 @@ def profile():
     message = None
     error = None
     if request.method == "POST":
-        avatar = request.files.get("avatar")
-        if not avatar or not avatar.filename:
-            error = "Pilih foto terlebih dahulu."
-        else:
-            original_name = secure_filename(avatar.filename)
-            extension = Path(original_name).suffix.lower().lstrip(".")
-            if extension not in ALLOWED_AVATAR_EXTENSIONS:
-                error = "Format foto harus JPG, PNG, atau WEBP."
+        action = request.form.get("action", "avatar")
+        if action == "details":
+            nama = request.form.get("nama", "").strip()
+            email = request.form.get("email", "").strip().lower()
+            current_password = request.form.get("current_password", "")
+            new_password = request.form.get("new_password", "")
+            confirm_password = request.form.get("confirm_password", "")
+
+            if not nama or not email:
+                error = "Nama dan email wajib diisi."
+            elif new_password and len(new_password) < 6:
+                error = "Password baru minimal 6 karakter."
+            elif new_password and new_password != confirm_password:
+                error = "Konfirmasi password baru tidak sesuai."
             else:
-                filename = f"{uuid.uuid4().hex}.{extension}"
-                avatar.save(AVATAR_FOLDER / filename)
                 connection = get_db()
-                old_avatar = connection.execute(
-                    "SELECT avatar_filename FROM users WHERE id = ?", (current_user["id"],)
-                ).fetchone()["avatar_filename"]
-                connection.execute(
-                    "UPDATE users SET avatar_filename = ? WHERE id = ?",
-                    (filename, current_user["id"]),
-                )
-                connection.commit()
+                existing_user = connection.execute(
+                    "SELECT password_hash FROM users WHERE id = %s", (current_user["id"],)
+                ).fetchone()
+                email_exists = connection.execute(
+                    "SELECT id FROM users WHERE email = %s AND id <> %s", (email, current_user["id"])
+                ).fetchone()
+                if email_exists:
+                    error = "Email tersebut sudah digunakan akun lain."
+                elif new_password and (not current_password or not check_password_hash(existing_user["password_hash"], current_password)):
+                    error = "Password saat ini tidak sesuai."
+                else:
+                    if new_password:
+                        connection.execute(
+                            "UPDATE users SET nama = %s, email = %s, password_hash = %s WHERE id = %s",
+                            (nama, email, generate_password_hash(new_password), current_user["id"]),
+                        )
+                    else:
+                        connection.execute(
+                            "UPDATE users SET nama = %s, email = %s WHERE id = %s",
+                            (nama, email, current_user["id"]),
+                        )
+                    connection.commit()
+                    message = "Profil berhasil diperbarui."
+                    session["user"]["nama"] = nama
+                    session["user"]["email"] = email
+                    current_user = session["user"]
                 connection.close()
-                if old_avatar:
-                    old_path = AVATAR_FOLDER / old_avatar
-                    if old_path.exists():
-                        old_path.unlink()
-                session["user"]["avatar_filename"] = filename
-                current_user = session["user"]
-                message = "Foto profil berhasil diperbarui."
+        else:
+            avatar = request.files.get("avatar")
+            if not avatar or not avatar.filename:
+                error = "Pilih foto terlebih dahulu."
+            else:
+                original_name = secure_filename(avatar.filename)
+                extension = Path(original_name).suffix.lower().lstrip(".")
+                if extension not in ALLOWED_AVATAR_EXTENSIONS:
+                    error = "Format foto harus JPG, PNG, atau WEBP."
+                else:
+                    filename = f"{uuid.uuid4().hex}.{extension}"
+                    avatar.save(AVATAR_FOLDER / filename)
+                    connection = get_db()
+                    old_avatar = connection.execute(
+                        "SELECT avatar_filename FROM users WHERE id = %s", (current_user["id"],)
+                    ).fetchone()["avatar_filename"]
+                    connection.execute(
+                        "UPDATE users SET avatar_filename = %s WHERE id = %s",
+                        (filename, current_user["id"]),
+                    )
+                    connection.commit()
+                    connection.close()
+                    if old_avatar:
+                        old_path = AVATAR_FOLDER / old_avatar
+                        if old_path.exists():
+                            old_path.unlink()
+                    session["user"]["avatar_filename"] = filename
+                    current_user = session["user"]
+                    message = "Foto profil berhasil diperbarui."
 
     return render_template("profile.html", current_user=current_user, message=message, error=error)
 
@@ -420,7 +464,7 @@ def register():
     connection = get_db()
     try:
         cursor = connection.execute(
-            "INSERT INTO users (nama, email, password_hash) VALUES (?, ?, ?)",
+            "INSERT INTO users (nama, email, password_hash) VALUES (%s, %s, %s)",
             (nama, email, generate_password_hash(password)),
         )
         connection.commit()
@@ -443,7 +487,7 @@ def login():
 
     connection = get_db()
     user = connection.execute(
-        "SELECT id, nama, email, password_hash, avatar_filename FROM users WHERE email = ?",
+        "SELECT id, nama, email, password_hash, avatar_filename FROM users WHERE email = %s",
         (email,),
     ).fetchone()
     connection.close()
@@ -502,14 +546,14 @@ def fields_api():
 def venue_availability(venue_id):
     tanggal = request.args.get("date", "").strip()
     connection = get_db()
-    venue = connection.execute("SELECT * FROM venues WHERE id = ?", (venue_id,)).fetchone()
+    venue = connection.execute("SELECT * FROM venues WHERE id = %s", (venue_id,)).fetchone()
     if venue is None:
         connection.close()
         return jsonify(error="Lapangan tidak ditemukan."), 404
     booked_events = connection.execute(
         """
         SELECT jam_mulai, jam_selesai FROM events
-        WHERE venue_id = ? AND tanggal = ?
+        WHERE venue_id = %s AND tanggal = %s
         ORDER BY jam_mulai
         """,
         (venue_id, tanggal),
