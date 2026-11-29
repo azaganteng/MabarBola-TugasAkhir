@@ -68,12 +68,12 @@
         <div class="search-intro"><span class="search-icon">⌕</span><div><small>MULAI DARI SINI</small><strong>Cari aktivitas</strong></div></div>
         <label class="search-field"><small>Olahraga</small><select id="sport-search"><option value="Semua">Semua olahraga</option><option value="Futsal">Futsal</option><option value="Sepakbola">Sepakbola</option></select></label>
         <label class="search-field"><small>Lokasi</small><select id="city-search"><option>Yogyakarta &amp; Sleman</option><option>Kota Yogyakarta</option><option>Kabupaten Sleman</option></select></label>
-        <button class="button button-red search-submit" id="search-event" type="button">Temukan <span>→</span></button>
+         <a class="button button-red search-submit" id="search-event" href="{{ url_for('events') }}">Temukan <span>→</span></a>
       </div>
     </section>
 
     <section class="stats shell" aria-label="Statistik MabarBola">
-      <div><strong>30</strong><span>Lapangan terdaftar</span></div>
+       <div><strong>28</strong><span>Lapangan terdaftar</span></div>
       <div><strong>2</strong><span>Kota terjangkau</span></div>
       <div><strong>24/7</strong><span>Kesempatan mabar</span></div>
       <div><strong>100%</strong><span>Untuk komunitas</span></div>
@@ -81,13 +81,13 @@
 
     <section class="section shell" id="lapangan">
       <div class="section-heading"><div><p class="overline">Temukan tempat main</p><h2>Lapangan pilihan<br>di sekitarmu.</h2></div><a class="text-link" href="#peta">Lihat di peta <span>↗</span></a></div>
-      <div class="venue-layout">
+       <div class="venue-layout">
         <div class="venue-list-wrap">
           <div class="list-toolbar"><strong id="venue-count">0 lapangan</strong><div class="mini-filters"><button class="mini-filter active" data-type="Semua" type="button">Semua</button><button class="mini-filter" data-type="Futsal" type="button">Futsal</button><button class="mini-filter" data-type="Sepakbola" type="button">Bola</button></div></div>
           <label class="list-search"><span>⌕</span><input id="search-input" type="search" placeholder="Cari nama lapangan..." autocomplete="off"></label>
           <div class="venue-list" id="venue-list" aria-live="polite"><div class="loading">Memuat lapangan...</div></div>
         </div>
-        <div class="map-card" id="peta"><div id="map" aria-label="Peta lapangan sepakbola dan futsal"></div><div class="map-label">© OpenStreetMap contributors</div></div>
+         <div class="map-card" id="peta"><div id="map" aria-label="Peta lapangan sepakbola dan futsal"></div><div class="map-legend"><span><i class="legend-dot legend-futsal"></i>Futsal</span><span><i class="legend-dot legend-sepakbola"></i>Sepakbola</span></div><div class="map-label">© OpenStreetMap contributors</div></div>
       </div>
     </section>
 
@@ -143,11 +143,6 @@
       const toast = document.querySelector('#toast'); toast.textContent = button.dataset.placeholder; toast.classList.add('show');
       setTimeout(() => toast.classList.remove('show'), 2400);
     }));
-    document.querySelector('#search-event').addEventListener('click', () => {
-      document.querySelector('#lapangan').scrollIntoView({ behavior: 'smooth' });
-      const selected = document.querySelector('#sport-search').value;
-      document.querySelector(`.mini-filter[data-type="${selected}"]`)?.click();
-    });
     document.querySelector('.menu-toggle').addEventListener('click', () => document.querySelector('.nav-links').classList.toggle('open'));
 
     const authModal = document.querySelector('#auth-modal');

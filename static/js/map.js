@@ -27,7 +27,10 @@ function renderFields(fields) {
   }
 
   fields.forEach((field) => {
-    const marker = L.marker([field.latitude, field.longitude]).bindPopup(
+    const markerClass = field.jenis.toLowerCase() === "futsal" ? "marker-futsal" : "marker-sepakbola";
+    const marker = L.marker([field.latitude, field.longitude], {
+      icon: new L.Icon.Default({ className: markerClass }),
+    }).bindPopup(
       `<div class="popup-title">${escapeHtml(field.nama)}</div>` +
       `<div class="popup-address">${escapeHtml(field.alamat)}</div>`
     );

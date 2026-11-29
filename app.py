@@ -235,7 +235,7 @@ def create_event():
             error = "Semua kolom wajib diisi kecuali deskripsi."
         elif selected_venue is None:
             error = "Lapangan yang dipilih tidak tersedia."
-        elif selected_venue["jenis"].lower() not in {jenis_olahraga.lower(), "keduanya"}:
+        elif selected_venue["jenis"].lower() != jenis_olahraga.lower():
             error = "Jenis olahraga tidak sesuai dengan lapangan yang dipilih."
         elif maksimal_peserta < 2:
             error = "Maksimal peserta minimal 2 orang."
@@ -777,7 +777,7 @@ def fields_api():
         fields = [
             field
             for field in fields
-            if field["jenis"].lower() == jenis or field["jenis"].lower() == "keduanya"
+            if field["jenis"].lower() == jenis
         ]
 
     if query:
