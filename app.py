@@ -33,7 +33,27 @@ def user_initials(name):
 
 @app.context_processor
 def inject_template_helpers():
-    return {"user_initials": user_initials}
+    current_user = session.get("user")
+    chat_events = []
+    if current_user:
+        connection = get_db()
+        chat_events = [
+            dict(event)
+            for event in connection.execute(
+                """
+                SELECT DISTINCT events.id, events.nama_kegiatan, events.status
+                FROM events
+                JOIN event_participants ON event_participants.event_id = events.id
+                WHERE event_participants.user_id = %s
+                  AND event_participants.status = 'approved'
+                  AND events.status <> 'cancelled'
+                ORDER BY events.tanggal DESC, events.jam_mulai DESC
+                """,
+                (current_user["id"],),
+            ).fetchall()
+        ]
+        connection.close()
+    return {"user_initials": user_initials, "chat_events": chat_events}
 
 
 def logged_in_user():
@@ -206,6 +226,102 @@ def rate_participant(event_id, reviewed_id):
     connection.commit()
     connection.close()
     return redirect(url_for("history"))
+
+
+def approved_event_member(event_id, user_id):
+    connection = get_db()
+    event = connection.execute(
+        """
+        SELECT events.id, events.nama_kegiatan, events.status
+        FROM events
+        JOIN event_participants ON event_participants.event_id = events.id
+        WHERE events.id = %s AND event_participants.user_id = %s
+          AND event_participants.status = 'approved'
+        """,
+        (event_id, user_id),
+    ).fetchone()
+    connection.close()
+    return event
+
+
+@app.get("/events/<int:event_id>/chat")
+@login_required
+def event_chat(event_id):
+    event = approved_event_member(event_id, logged_in_user()["id"])
+    if event is None:
+        return "Kamu belum disetujui sebagai peserta event ini.", 403
+    connection = get_db()
+    messages = connection.execute(
+        """
+        SELECT event_messages.id, event_messages.message, event_messages.created_at,
+               users.id AS user_id, users.nama, users.avatar_filename
+        FROM event_messages
+        JOIN users ON users.id = event_messages.user_id
+        WHERE event_messages.event_id = %s
+        ORDER BY event_messages.id ASC
+        LIMIT 200
+        """,
+        (event_id,),
+    ).fetchall()
+    connection.close()
+    return render_template(
+        "event_chat.html",
+        event=event,
+        messages=messages,
+        current_user=logged_in_user(),
+    )
+
+
+@app.get("/api/events/<int:event_id>/messages")
+@login_required
+def event_messages(event_id):
+    event = approved_event_member(event_id, logged_in_user()["id"])
+    if event is None:
+        return jsonify(success=False, message="Akses chat ditolak."), 403
+    try:
+        after_id = int(request.args.get("after", "0"))
+    except ValueError:
+        after_id = 0
+    connection = get_db()
+    messages = [
+        dict(message)
+        for message in connection.execute(
+            """
+            SELECT event_messages.id, event_messages.message,
+                   DATE_FORMAT(event_messages.created_at, '%%Y-%%m-%%dT%%H:%%i:%%s') AS created_at,
+                   users.id AS user_id, users.nama, users.avatar_filename
+            FROM event_messages
+            JOIN users ON users.id = event_messages.user_id
+            WHERE event_messages.event_id = %s AND event_messages.id > %s
+            ORDER BY event_messages.id ASC
+            LIMIT 100
+            """,
+            (event_id, after_id),
+        ).fetchall()
+    ]
+    connection.close()
+    return jsonify(messages=messages)
+
+
+@app.post("/api/events/<int:event_id>/messages")
+@login_required
+def send_event_message(event_id):
+    if approved_event_member(event_id, logged_in_user()["id"]) is None:
+        return jsonify(success=False, message="Akses chat ditolak."), 403
+    data = request_data()
+    message = data.get("message", "").strip()
+    if not message:
+        return jsonify(success=False, message="Pesan tidak boleh kosong."), 400
+    if len(message) > 1000:
+        return jsonify(success=False, message="Pesan maksimal 1.000 karakter."), 400
+    connection = get_db()
+    connection.execute(
+        "INSERT INTO event_messages (event_id, user_id, message) VALUES (%s, %s, %s)",
+        (event_id, logged_in_user()["id"], message),
+    )
+    connection.commit()
+    connection.close()
+    return jsonify(success=True)
 
 
 @app.route("/events/create", methods=["GET", "POST"])

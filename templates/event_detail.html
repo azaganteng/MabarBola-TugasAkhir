@@ -43,6 +43,7 @@
        </section>
        {% endif %}
        <div class="detail-actions">
+          {% if participation_status == 'approved' and event.status != 'cancelled' %}<a class="button button-dark" href="{{ url_for('event_chat', event_id=event.id) }}">Buka Chat Group <span>↗</span></a>{% endif %}
           {% if current_user and current_user.id == event.creator_id %}
             {% if event.status == 'open' %}<form method="post" action="{{ url_for('close_event', event_id=event.id) }}"><button class="button button-red" type="submit">Tutup pendaftaran</button></form>{% endif %}
             {% if event.status == 'closed' %}<form method="post" action="{{ url_for('reopen_event', event_id=event.id) }}"><button class="button button-light" type="submit">Buka kembali</button></form><form method="post" action="{{ url_for('start_event', event_id=event.id) }}"><button class="button button-red" type="submit">Mulai permainan</button></form>{% endif %}
@@ -61,8 +62,9 @@
     </section>
     {% if current_user and current_user.id == event.creator_id and pending_applicants %}<section class="participants-card applicant-card"><h2>Permintaan bergabung <span>{{ pending_applicants|length }}</span></h2><div class="applicant-list">{% for applicant in pending_applicants %}<div class="applicant-item"><a class="participant-item" href="{{ url_for('public_profile', user_id=applicant.id) }}"><div class="participant-avatar">{% if applicant.avatar_filename %}<img src="{{ url_for('avatar_file', filename=applicant.avatar_filename) }}" alt="">{% else %}<span>{{ user_initials(applicant.nama) }}</span>{% endif %}</div><strong>{{ applicant.nama }}</strong></a><div class="applicant-actions"><a class="profile-view-link" href="{{ url_for('public_profile', user_id=applicant.id) }}">Lihat profil</a><form method="post" action="{{ url_for('approve_applicant', event_id=event.id, user_id=applicant.id) }}"><button class="button button-red" type="submit">Terima</button></form><form method="post" action="{{ url_for('reject_applicant', event_id=event.id, user_id=applicant.id) }}"><button class="button button-light" type="submit">Tolak</button></form></div></div>{% endfor %}</div></section>{% endif %}
     <section class="participants-card"><h2>Peserta <span>{{ event.participant_count }}</span></h2>{% if participants %}<div class="participant-list">{% for participant in participants %}<a class="participant-item" href="{{ url_for('public_profile', user_id=participant.id) }}"><div class="participant-avatar">{% if participant.avatar_filename %}<img src="{{ url_for('avatar_file', filename=participant.avatar_filename) }}" alt="">{% else %}<span>{{ user_initials(participant.nama) }}</span>{% endif %}</div><div class="participant-name"><strong>{{ participant.nama }}</strong>{% if participant.id == event.creator_id %}<span class="owner-label">Pemilik event</span>{% endif %}</div></a>{% endfor %}</div>{% else %}<p class="empty-participants">Belum ada peserta yang diterima.</p>{% endif %}</section>
-  </main>
-  {% if event.latitude and event.longitude %}<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
+   </main>
+   {% include "_chat_widget.html" %}
+   {% if event.latitude and event.longitude %}<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
     const eventMapElement = document.querySelector('#event-map');
     const eventMap = L.map(eventMapElement).setView([Number(eventMapElement.dataset.lat), Number(eventMapElement.dataset.lng)], 16);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(eventMap);

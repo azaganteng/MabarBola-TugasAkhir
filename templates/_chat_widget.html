@@ -1,0 +1,92 @@
+{% if current_user and chat_events %}
+<div class="chat-widget" id="chat-widget">
+  <div class="chat-event-bubbles" id="chat-event-bubbles" aria-label="Event yang bisa dichat">
+    {% for event in chat_events %}
+      <button class="chat-event-bubble" type="button" data-event-id="{{ event.id }}" data-event-name="{{ event.nama_kegiatan }}">
+        <span class="chat-bubble-dot"></span>{{ event.nama_kegiatan }}
+      </button>
+    {% endfor %}
+  </div>
+  <section class="chat-popup" id="chat-popup" hidden aria-label="Chat group">
+    <div class="chat-popup-heading">
+      <div><small>Chat group</small><strong id="chat-popup-title">Pilih event</strong></div>
+      <button class="chat-popup-close" id="chat-popup-close" type="button" aria-label="Tutup chat">×</button>
+    </div>
+    <div class="chat-popup-messages" id="chat-popup-messages"><p class="chat-empty">Pilih event untuk membuka chat.</p></div>
+    <form class="chat-popup-form" id="chat-popup-form">
+      <input id="chat-popup-input" name="message" type="text" maxlength="1000" placeholder="Tulis pesan..." autocomplete="off" required>
+      <button type="submit" aria-label="Kirim pesan">➤</button>
+    </form>
+  </section>
+  <button class="chat-floating-button" id="chat-floating-button" type="button" aria-label="Buka chat group" aria-expanded="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.7 3.2c-.6.4-1.3 0-1.3-.7V15A2.5 2.5 0 0 1 4 12.5v-7Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 8h8M8 11h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+  </button>
+</div>
+<script>
+(() => {
+  const widget = document.querySelector('#chat-widget');
+  const toggle = document.querySelector('#chat-floating-button');
+  const bubbles = document.querySelector('#chat-event-bubbles');
+  const popup = document.querySelector('#chat-popup');
+  const close = document.querySelector('#chat-popup-close');
+  const title = document.querySelector('#chat-popup-title');
+  const messages = document.querySelector('#chat-popup-messages');
+  const form = document.querySelector('#chat-popup-form');
+  const input = document.querySelector('#chat-popup-input');
+  let selectedEventId = null;
+  let lastMessageId = 0;
+  let pollingTimer;
+
+  function escapeHtml(value) { const div = document.createElement('div'); div.textContent = value; return div.innerHTML; }
+  function renderMessages(items, replace = false) {
+    if (replace) { messages.innerHTML = ''; lastMessageId = 0; }
+    if (!items.length && !messages.children.length) { messages.innerHTML = '<p class="chat-empty">Belum ada pesan. Sapa peserta lain!</p>'; return; }
+    const empty = messages.querySelector('.chat-empty');
+    if (empty) empty.remove();
+    items.forEach((item) => {
+      if (messages.querySelector(`[data-message-id="${item.id}"]`)) return;
+      const row = document.createElement('div');
+      row.className = `chat-popup-message${item.user_id === {{ current_user.id }} ? ' own' : ''}`;
+      row.dataset.messageId = item.id;
+      const initials = item.nama.split(' ').slice(0, 2).map((word) => word[0]).join('').toUpperCase();
+      const date = new Date(item.created_at).toLocaleString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      row.innerHTML = `<strong>${escapeHtml(item.nama)}</strong><p>${escapeHtml(item.message)}</p><small>${date}</small>`;
+      messages.appendChild(row);
+      lastMessageId = Math.max(lastMessageId, Number(item.id));
+    });
+    messages.scrollTop = messages.scrollHeight;
+  }
+  async function refreshMessages(replace = false) {
+    if (!selectedEventId) return;
+    const after = replace ? 0 : lastMessageId;
+    const response = await fetch(`/api/events/${selectedEventId}/messages?after=${after}`);
+    if (response.ok) renderMessages((await response.json()).messages, replace);
+  }
+  function selectEvent(button) {
+    selectedEventId = button.dataset.eventId;
+    title.textContent = button.dataset.eventName;
+    popup.hidden = false;
+    bubbles.hidden = true;
+    widget.classList.add('chat-open');
+    refreshMessages(true);
+    input.focus();
+    clearInterval(pollingTimer);
+    pollingTimer = setInterval(refreshMessages, 3000);
+  }
+  toggle.addEventListener('click', () => {
+    const isOpen = widget.classList.toggle('chat-open');
+    toggle.setAttribute('aria-expanded', isOpen);
+    if (!isOpen) { popup.hidden = true; bubbles.hidden = false; clearInterval(pollingTimer); }
+  });
+  close.addEventListener('click', () => { popup.hidden = true; bubbles.hidden = false; widget.classList.remove('chat-open'); toggle.setAttribute('aria-expanded', 'false'); clearInterval(pollingTimer); });
+  document.querySelectorAll('.chat-event-bubble').forEach((button) => button.addEventListener('click', () => selectEvent(button)));
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const message = input.value.trim();
+    if (!message || !selectedEventId) return;
+    const response = await fetch(`/api/events/${selectedEventId}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }) });
+    if (response.ok) { input.value = ''; await refreshMessages(); }
+  });
+})();
+</script>
+{% endif %}

@@ -47,6 +47,7 @@
       {% endfor %}
     </div>
   </main>
+  {% include "_chat_widget.html" %}
   <script>
     document.querySelectorAll('.history-event-card').forEach((card) => {
       const openDetail = () => { window.location.href = card.dataset.eventUrl; };

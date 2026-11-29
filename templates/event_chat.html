@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chat {{ event.nama_kegiatan }} — MabarBola</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="events-page chat-page">
+  <header class="site-header"><nav class="navbar shell"><a class="logo" href="/"><span class="logo-ball">⚽</span><span>Mabar<span class="logo-green">Bola</span></span></a><a class="profile-back" href="{{ url_for('event_detail', event_id=event.id) }}">← Detail event</a></nav></header>
+  <main class="chat-main shell">
+    <section class="chat-card">
+      <div class="chat-heading"><div><p class="overline">Grup peserta</p><h1>{{ event.nama_kegiatan }}</h1></div><span class="event-status status-{{ event.status }}">Chat peserta</span></div>
+      <div class="chat-messages" id="chat-messages" aria-live="polite">
+        {% for message in messages %}<div class="chat-message{% if message.user_id == current_user.id %} own{% endif %}" data-message-id="{{ message.id }}"><div class="mini-avatar">{% if message.avatar_filename %}<img src="{{ url_for('avatar_file', filename=message.avatar_filename) }}" alt="">{% else %}<span>{{ user_initials(message.nama) }}</span>{% endif %}</div><div><strong>{{ message.nama }}</strong><p>{{ message.message }}</p><small>{{ message.created_at.strftime('%d/%m %H:%M') if message.created_at else '' }}</small></div></div>{% else %}<p class="chat-empty" id="chat-empty">Belum ada pesan. Sapa peserta lain!</p>{% endfor %}
+      </div>
+      <form class="chat-form" id="chat-form">
+        <input id="chat-input" name="message" type="text" maxlength="1000" placeholder="Tulis pesan ke grup..." autocomplete="off" required>
+        <button class="button button-red" type="submit">Kirim</button>
+      </form>
+    </section>
+  </main>
+  <script>
+    const chatMessages = document.querySelector('#chat-messages');
+    const chatForm = document.querySelector('#chat-form');
+    const chatInput = document.querySelector('#chat-input');
+    let lastMessageId = Number(chatMessages.querySelector('[data-message-id]:last-of-type')?.dataset.messageId || 0);
+    function appendMessages(messages) {
+      const empty = document.querySelector('#chat-empty');
+      if (messages.length && empty) empty.remove();
+      messages.forEach((message) => {
+        if (document.querySelector(`[data-message-id="${message.id}"]`)) return;
+        const item = document.createElement('div');
+        item.className = `chat-message${message.user_id === {{ current_user.id }} ? ' own' : ''}`;
+        item.dataset.messageId = message.id;
+        const avatar = message.avatar_filename ? `<img src="{{ url_for('avatar_file', filename='') }}${encodeURIComponent(message.avatar_filename)}" alt="">` : `<span>${message.nama.split(' ').slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span>`;
+        const date = new Date(message.created_at).toLocaleString('id-ID', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        item.innerHTML = `<div class="mini-avatar">${avatar}</div><div><strong>${escapeHtml(message.nama)}</strong><p>${escapeHtml(message.message)}</p><small>${date}</small></div>`;
+        chatMessages.appendChild(item);
+        lastMessageId = Math.max(lastMessageId, Number(message.id));
+      });
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+    function escapeHtml(value) { const div = document.createElement('div'); div.textContent = value; return div.innerHTML; }
+    async function refreshMessages() { const response = await fetch(`{{ url_for('event_messages', event_id=event.id) }}?after=${lastMessageId}`); if (response.ok) appendMessages((await response.json()).messages); }
+    chatForm.addEventListener('submit', async (event) => { event.preventDefault(); const message = chatInput.value.trim(); if (!message) return; const response = await fetch('{{ url_for('send_event_message', event_id=event.id) }}', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }) }); if (response.ok) { chatInput.value = ''; await refreshMessages(); } });
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    setInterval(refreshMessages, 3000);
+  </script>
+  {% include "_chat_widget.html" %}
+</body>
+</html>
