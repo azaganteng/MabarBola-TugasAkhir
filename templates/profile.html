@@ -28,6 +28,11 @@
           <span>{{ user_initials(current_user.nama) }}</span>
         {% endif %}
       </div>
+      <div class="profile-rating-summary" aria-label="Rating profil">
+        <strong>★ {{ "%.1f"|format(rating_summary.average_rating or 0) }}</strong>
+        <span>{{ rating_summary.rating_count }} rating</span>
+      </div>
+      {% if recent_reviews %}<div class="profile-reviews"><h3>Ulasan terbaru</h3>{% for review in recent_reviews %}<div class="profile-review"><strong>★ {{ review.rating }}</strong><p>“{{ review.comment }}”</p></div>{% endfor %}</div>{% endif %}
       <h2>{{ current_user.nama }}</h2>
       <p class="profile-email">{{ current_user.email }}</p>
 

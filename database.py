@@ -137,6 +137,11 @@ def init_db():
             lokasi TEXT NOT NULL,
             maksimal_peserta INT NOT NULL,
             deskripsi TEXT,
+            status VARCHAR(20) NOT NULL DEFAULT 'open',
+            cancel_reason TEXT,
+            started_at DATETIME NULL,
+            completed_at DATETIME NULL,
+            cancelled_at DATETIME NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (creator_id) REFERENCES users (id) ON DELETE CASCADE,
             FOREIGN KEY (venue_id) REFERENCES venues (id) ON DELETE SET NULL
@@ -150,6 +155,16 @@ def init_db():
             """UPDATE events e JOIN venues v ON v.nama = e.lokasi
                SET e.venue_id = v.id WHERE e.venue_id IS NULL"""
         )
+    if "status" not in event_columns:
+        connection.execute("ALTER TABLE events ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'open'")
+    if "cancel_reason" not in event_columns:
+        connection.execute("ALTER TABLE events ADD COLUMN cancel_reason TEXT NULL")
+    if "started_at" not in event_columns:
+        connection.execute("ALTER TABLE events ADD COLUMN started_at DATETIME NULL")
+    if "completed_at" not in event_columns:
+        connection.execute("ALTER TABLE events ADD COLUMN completed_at DATETIME NULL")
+    if "cancelled_at" not in event_columns:
+        connection.execute("ALTER TABLE events ADD COLUMN cancelled_at DATETIME NULL")
 
     connection.execute(
         """
@@ -175,6 +190,24 @@ def init_db():
         """
         INSERT IGNORE INTO event_participants (event_id, user_id, status, approved_at)
         SELECT id, creator_id, 'approved', CURRENT_TIMESTAMP FROM events
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS participant_ratings (
+            id INT PRIMARY KEY AUTO_INCREMENT,
+            event_id INT NOT NULL,
+            reviewer_id INT NOT NULL,
+            reviewed_id INT NOT NULL,
+            rating TINYINT NOT NULL,
+            comment TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY unique_participant_rating (event_id, reviewer_id, reviewed_id),
+            FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
+            FOREIGN KEY (reviewer_id) REFERENCES users (id) ON DELETE CASCADE,
+            FOREIGN KEY (reviewed_id) REFERENCES users (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB
         """
     )
     connection.commit()

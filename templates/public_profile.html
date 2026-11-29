@@ -14,9 +14,11 @@
   <main class="profile-main shell">
     <section class="profile-card public-profile-card">
       <p class="overline">Profil pemain</p>
-      <div class="profile-avatar large">{% if user.avatar_filename %}<img src="{{ url_for('avatar_file', filename=user.avatar_filename) }}" alt="Foto profil {{ user.nama }}">{% else %}<span>{{ user_initials(user.nama) }}</span>{% endif %}</div>
-      <h1>{{ user.nama }}</h1>
-      <p class="profile-email">Bergabung sejak {{ user.created_at[:10] }}</p>
+       <div class="profile-avatar large">{% if user.avatar_filename %}<img src="{{ url_for('avatar_file', filename=user.avatar_filename) }}" alt="Foto profil {{ user.nama }}">{% else %}<span>{{ user_initials(user.nama) }}</span>{% endif %}</div>
+       <div class="profile-rating-summary" aria-label="Rating profil"><strong>★ {{ "%.1f"|format(rating_summary.average_rating or 0) }}</strong><span>{{ rating_summary.rating_count }} rating</span></div>
+       {% if recent_reviews %}<div class="profile-reviews"><h3>Ulasan terbaru</h3>{% for review in recent_reviews %}<div class="profile-review"><strong>★ {{ review.rating }}</strong><p>“{{ review.comment }}”</p></div>{% endfor %}</div>{% endif %}
+       <h1>{{ user.nama }}</h1>
+       <p class="profile-email">Bergabung sejak {{ user.created_at.strftime('%Y-%m-%d') if user.created_at else '-' }}</p>
       <div class="public-profile-stat"><strong>{{ event_count }}</strong><span>event diikuti</span></div>
     </section>
   </main>

@@ -75,6 +75,7 @@ def events():
         JOIN users ON users.id = events.creator_id
         LEFT JOIN venues ON venues.id = events.venue_id
         LEFT JOIN event_participants ON event_participants.event_id = events.id
+        WHERE events.status NOT IN ('completed', 'cancelled')
         GROUP BY events.id
         ORDER BY is_owner DESC, is_joined DESC, is_pending DESC,
                  events.tanggal ASC, events.jam_mulai ASC
@@ -93,7 +94,6 @@ def events():
                 JOIN users ON users.id = event_participants.user_id
                 WHERE event_participants.event_id = %s AND event_participants.status = 'approved'
                 ORDER BY event_participants.joined_at ASC
-                LIMIT 5
                 """,
                 (row["id"],),
             ).fetchall()
@@ -101,6 +101,111 @@ def events():
         event_data.append(event)
     connection.close()
     return render_template("events.html", events=event_data, current_user=current_user)
+
+
+@app.get("/history")
+@login_required
+def history():
+    current_user = logged_in_user()
+    connection = get_db()
+    event_rows = connection.execute(
+        """
+        SELECT events.*, COALESCE(venues.nama, events.lokasi) AS lokasi,
+               users.nama AS creator_name, users.avatar_filename AS creator_avatar,
+               SUM(CASE WHEN event_participants.status = 'approved' THEN 1 ELSE 0 END) AS participant_count,
+               CASE WHEN events.creator_id = %s THEN 1 ELSE 0 END AS is_owner
+        FROM events
+        JOIN users ON users.id = events.creator_id
+        LEFT JOIN venues ON venues.id = events.venue_id
+        LEFT JOIN event_participants ON event_participants.event_id = events.id
+        WHERE events.status IN ('completed', 'cancelled')
+          AND (events.creator_id = %s OR EXISTS (
+              SELECT 1 FROM event_participants history_participant
+              WHERE history_participant.event_id = events.id
+                AND history_participant.user_id = %s
+                AND history_participant.status = 'approved'
+          ))
+        GROUP BY events.id
+        ORDER BY events.tanggal DESC, events.jam_mulai DESC
+        """,
+        (current_user["id"], current_user["id"], current_user["id"]),
+    ).fetchall()
+    event_data = []
+    for row in event_rows:
+        event = dict(row)
+        event["participants"] = [
+            dict(participant)
+            for participant in connection.execute(
+                """
+                SELECT users.id, users.nama, users.avatar_filename
+                FROM event_participants
+                JOIN users ON users.id = event_participants.user_id
+                WHERE event_participants.event_id = %s AND event_participants.status = 'approved'
+                ORDER BY event_participants.joined_at ASC
+                """,
+                (row["id"],),
+            ).fetchall()
+        ]
+        rating_rows = connection.execute(
+            """
+            SELECT reviewed_id, rating, comment
+            FROM participant_ratings
+            WHERE event_id = %s AND reviewer_id = %s
+            """,
+            (row["id"], current_user["id"]),
+        ).fetchall()
+        ratings_by_user = {rating["reviewed_id"]: dict(rating) for rating in rating_rows}
+        for participant in event["participants"]:
+            participant["my_rating"] = ratings_by_user.get(participant["id"])
+        event_data.append(event)
+    connection.close()
+    return render_template("history.html", events=event_data, current_user=current_user)
+
+
+@app.post("/events/<int:event_id>/rate/<int:reviewed_id>")
+@login_required
+def rate_participant(event_id, reviewed_id):
+    reviewer_id = logged_in_user()["id"]
+    comment = request.form.get("comment", "").strip()
+    try:
+        rating = int(request.form.get("rating", "0"))
+    except ValueError:
+        rating = 0
+
+    connection = get_db()
+    event = connection.execute(
+        """
+        SELECT status,
+               EXISTS (SELECT 1 FROM event_participants WHERE event_id = events.id AND user_id = %s AND status = 'approved') AS reviewer_joined,
+               EXISTS (SELECT 1 FROM event_participants WHERE event_id = events.id AND user_id = %s AND status = 'approved') AS reviewed_joined
+        FROM events WHERE id = %s
+        """,
+        (reviewer_id, reviewed_id, event_id),
+    ).fetchone()
+    if event is None:
+        connection.close()
+        return "Event tidak ditemukan.", 404
+    if reviewed_id == reviewer_id or event["status"] != "completed" or not event["reviewer_joined"] or not event["reviewed_joined"]:
+        connection.close()
+        return "Rating tidak dapat diberikan untuk peserta ini.", 403
+    if rating < 1 or rating > 5:
+        connection.close()
+        return redirect(url_for("history"))
+    if len(comment) > 1000:
+        connection.close()
+        return redirect(url_for("history"))
+
+    connection.execute(
+        """
+        INSERT INTO participant_ratings (event_id, reviewer_id, reviewed_id, rating, comment)
+        VALUES (%s, %s, %s, %s, %s)
+        ON DUPLICATE KEY UPDATE rating = VALUES(rating), comment = VALUES(comment), updated_at = CURRENT_TIMESTAMP
+        """,
+        (event_id, reviewer_id, reviewed_id, rating, comment or None),
+    )
+    connection.commit()
+    connection.close()
+    return redirect(url_for("history"))
 
 
 @app.route("/events/create", methods=["GET", "POST"])
@@ -137,7 +242,7 @@ def create_event():
         elif jam_selesai <= jam_mulai:
             error = "Jam selesai harus setelah jam mulai."
         elif jam_mulai < selected_venue["jam_buka"] or jam_selesai > selected_venue["jam_tutup"]:
-            error = f"Jam operasional lapangan adalah {selected_venue['jam_buka']}â€“{selected_venue['jam_tutup']}."
+            error = f"Jam operasional lapangan adalah {selected_venue['jam_buka']}–{selected_venue['jam_tutup']}."
         else:
             connection = get_db()
             conflict = connection.execute(
@@ -234,6 +339,18 @@ def event_detail(event_id):
         ).fetchone()
         participation_status = participation["status"] if participation else None
         has_joined = participation_status == "approved"
+    if current_user and event["status"] == "completed" and participation_status == "approved":
+        rating_rows = connection.execute(
+            """
+            SELECT reviewed_id, rating, comment
+            FROM participant_ratings
+            WHERE event_id = %s AND reviewer_id = %s
+            """,
+            (event_id, current_user["id"]),
+        ).fetchall()
+        ratings_by_user = {rating["reviewed_id"]: dict(rating) for rating in rating_rows}
+        for participant in participants:
+            participant["my_rating"] = ratings_by_user.get(participant["id"])
     connection.close()
     return render_template(
         "event_detail.html",
@@ -243,6 +360,7 @@ def event_detail(event_id):
         has_joined=has_joined,
         participation_status=participation_status,
         current_user=current_user,
+        action_error=request.args.get("error"),
     )
 
 
@@ -251,12 +369,12 @@ def event_detail(event_id):
 def join_event(event_id):
     connection = get_db()
     event = connection.execute(
-        "SELECT creator_id, maksimal_peserta FROM events WHERE id = %s", (event_id,)
+        "SELECT creator_id, maksimal_peserta, status FROM events WHERE id = %s", (event_id,)
     ).fetchone()
     if event is None:
         connection.close()
         return "Event tidak ditemukan.", 404
-    if event["creator_id"] == logged_in_user()["id"]:
+    if event["creator_id"] == logged_in_user()["id"] or event["status"] != "open":
         connection.close()
         return redirect(url_for("event_detail", event_id=event_id))
     count = connection.execute(
@@ -281,6 +399,10 @@ def join_event(event_id):
 @login_required
 def leave_event(event_id):
     connection = get_db()
+    event = connection.execute("SELECT status FROM events WHERE id = %s", (event_id,)).fetchone()
+    if event is None or event["status"] not in {"open", "closed"}:
+        connection.close()
+        return redirect(url_for("event_detail", event_id=event_id))
     connection.execute(
         "DELETE FROM event_participants WHERE event_id = %s AND user_id = %s",
         (event_id, logged_in_user()["id"]),
@@ -297,17 +419,87 @@ def event_owner(event_id, user_id):
     return event is not None and event["creator_id"] == user_id
 
 
+def change_event_status(event_id, user_id, new_status, allowed_statuses, extra_values=None):
+    connection = get_db()
+    values = [new_status]
+    assignments = ["status = %s"]
+    if extra_values:
+        for column, value in extra_values.items():
+            if value == "CURRENT_TIMESTAMP":
+                assignments.append(f"{column} = CURRENT_TIMESTAMP")
+            else:
+                assignments.append(f"{column} = %s")
+                values.append(value)
+    values.extend([event_id, user_id, *allowed_statuses])
+    placeholders = ", ".join(["%s"] * len(allowed_statuses))
+    cursor = connection.execute(
+        f"UPDATE events SET {', '.join(assignments)} "
+        f"WHERE id = %s AND creator_id = %s AND status IN ({placeholders})",
+        tuple(values),
+    )
+    connection.commit()
+    connection.close()
+    return cursor.rowcount > 0
+
+
+@app.post("/events/<int:event_id>/close")
+@login_required
+def close_event(event_id):
+    change_event_status(event_id, logged_in_user()["id"], "closed", ["open"])
+    return redirect(url_for("event_detail", event_id=event_id))
+
+
+@app.post("/events/<int:event_id>/reopen")
+@login_required
+def reopen_event(event_id):
+    change_event_status(event_id, logged_in_user()["id"], "open", ["closed"])
+    return redirect(url_for("event_detail", event_id=event_id))
+
+
+@app.post("/events/<int:event_id>/start")
+@login_required
+def start_event(event_id):
+    change_event_status(
+        event_id, logged_in_user()["id"], "ongoing", ["closed"],
+        {"started_at": "CURRENT_TIMESTAMP"},
+    )
+    return redirect(url_for("event_detail", event_id=event_id))
+
+
+@app.post("/events/<int:event_id>/complete")
+@login_required
+def complete_event(event_id):
+    change_event_status(
+        event_id, logged_in_user()["id"], "completed", ["ongoing"],
+        {"completed_at": "CURRENT_TIMESTAMP"},
+    )
+    return redirect(url_for("event_detail", event_id=event_id))
+
+
+@app.post("/events/<int:event_id>/cancel")
+@login_required
+def cancel_event(event_id):
+    reason = request.form.get("reason", "").strip()
+    if not reason:
+        return redirect(url_for("event_detail", event_id=event_id, error="Alasan pembatalan wajib diisi."))
+    change_event_status(
+        event_id, logged_in_user()["id"], "cancelled", ["open", "closed", "ongoing"],
+        {"cancel_reason": reason, "cancelled_at": "CURRENT_TIMESTAMP"},
+    )
+    return redirect(url_for("event_detail", event_id=event_id))
+
+
 @app.post("/events/<int:event_id>/applicants/<int:user_id>/approve")
 @login_required
 def approve_applicant(event_id, user_id):
     if not event_owner(event_id, logged_in_user()["id"]):
         return "Akses ditolak.", 403
     connection = get_db()
-    event = connection.execute("SELECT maksimal_peserta FROM events WHERE id = %s", (event_id,)).fetchone()
+    event = connection.execute("SELECT maksimal_peserta, status FROM events WHERE id = %s", (event_id,)).fetchone()
     approved_count = connection.execute(
         "SELECT COUNT(*) AS total FROM event_participants WHERE event_id = %s AND status = 'approved'", (event_id,)
     ).fetchone()["total"]
-    if approved_count < event["maksimal_peserta"]:
+    if event["status"] == "open" and approved_count < event["maksimal_peserta"]:
         connection.execute(
             """
             UPDATE event_participants
@@ -348,8 +540,35 @@ def public_profile(user_id):
     event_count = connection.execute(
         "SELECT COUNT(*) AS total FROM event_participants WHERE user_id = %s AND status = 'approved'", (user_id,)
     ).fetchone()["total"]
+    rating_summary = connection.execute(
+        """
+        SELECT COALESCE(AVG(rating), 0) AS average_rating, COUNT(*) AS rating_count
+        FROM participant_ratings
+        WHERE reviewed_id = %s
+        """,
+        (user_id,),
+    ).fetchone()
+    recent_reviews = connection.execute(
+        """
+        SELECT participant_ratings.rating, participant_ratings.comment,
+               users.nama AS reviewer_name
+        FROM participant_ratings
+        JOIN users ON users.id = participant_ratings.reviewer_id
+        WHERE participant_ratings.reviewed_id = %s AND participant_ratings.comment IS NOT NULL
+        ORDER BY participant_ratings.created_at DESC
+        LIMIT 5
+        """,
+        (user_id,),
+    ).fetchall()
     connection.close()
-    return render_template("public_profile.html", user=user, event_count=event_count, current_user=logged_in_user())
+    return render_template(
+        "public_profile.html",
+        user=user,
+        event_count=event_count,
+        rating_summary=rating_summary,
+        recent_reviews=recent_reviews,
+        current_user=logged_in_user(),
+    )
 
 
 @app.route("/profile", methods=["GET", "POST"])
@@ -434,7 +653,36 @@ def profile():
                     current_user = session["user"]
                     message = "Foto profil berhasil diperbarui."
 
-    return render_template("profile.html", current_user=current_user, message=message, error=error)
+    connection = get_db()
+    rating_summary = connection.execute(
+        """
+        SELECT COALESCE(AVG(rating), 0) AS average_rating, COUNT(*) AS rating_count
+        FROM participant_ratings
+        WHERE reviewed_id = %s
+        """,
+        (current_user["id"],),
+    ).fetchone()
+    recent_reviews = connection.execute(
+        """
+        SELECT participant_ratings.rating, participant_ratings.comment,
+               users.nama AS reviewer_name
+        FROM participant_ratings
+        JOIN users ON users.id = participant_ratings.reviewer_id
+        WHERE participant_ratings.reviewed_id = %s AND participant_ratings.comment IS NOT NULL
+        ORDER BY participant_ratings.created_at DESC
+        LIMIT 5
+        """,
+        (current_user["id"],),
+    ).fetchall()
+    connection.close()
+    return render_template(
+        "profile.html",
+        current_user=current_user,
+        message=message,
+        error=error,
+        rating_summary=rating_summary,
+        recent_reviews=recent_reviews,
+    )
 
 
 @app.get("/uploads/avatars/<filename>")

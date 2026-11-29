@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Riwayat Event — MabarBola</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="events-page">
+  <header class="site-header">
+    <nav class="navbar shell" aria-label="Navigasi utama">
+      <a class="logo" href="/" aria-label="MabarBola beranda"><span class="logo-ball">⚽</span><span>Mabar<span class="logo-green">Bola</span></span></a>
+      <div class="nav-links">
+        <a href="/">Beranda</a>
+        <a href="{{ url_for('events') }}">Cari Event</a>
+        <a href="/#lapangan">Lapangan</a>
+        <a href="/#cara-kerja">Cara Kerja</a>
+      </div>
+      <div class="nav-actions">
+        <a class="profile-avatar" href="{{ url_for('profile') }}" aria-label="Buka profil {{ current_user.nama }}">
+          {% if current_user.avatar_filename %}<img src="{{ url_for('avatar_file', filename=current_user.avatar_filename) }}" alt="Foto profil">{% else %}<span>{{ user_initials(current_user.nama) }}</span>{% endif %}
+        </a>
+        <a class="button button-light" href="{{ url_for('events') }}">Cari Event</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="events-main shell">
+    <div class="events-heading">
+      <div><p class="overline">Kegiatan sebelumnya</p><h1>Riwayat Event</h1><p>Event yang sudah selesai atau dibatalkan.</p></div>
+      <a class="text-link" href="{{ url_for('events') }}">Cari Event <span>↗</span></a>
+    </div>
+    <div class="events-grid">
+      {% for event in events %}
+        <article class="event-card history-event-card" data-event-url="{{ url_for('event_detail', event_id=event.id) }}" tabindex="0" role="link" aria-label="Buka detail {{ event.nama_kegiatan }}">
+          <div class="event-badges"><span class="event-sport">{{ event.jenis_olahraga }}</span><span class="event-status status-{{ event.status }}">{% if event.status == 'completed' %}Selesai{% else %}Dibatalkan{% endif %}</span>{% if event.is_owner %}<span class="event-personal owner">Event Anda</span>{% endif %}</div>
+          <h2><a href="{{ url_for('event_detail', event_id=event.id) }}">{{ event.nama_kegiatan }}</a></h2>
+          <div class="event-summary"><span>⌖</span>{{ event.lokasi }}</div>
+          <div class="event-summary"><span>◷</span>{{ event.tanggal }} · {{ event.jam_mulai }}–{{ event.jam_selesai }}</div>
+          <div class="event-card-footer"><div class="event-owner"><div class="mini-avatar">{% if event.creator_avatar %}<img src="{{ url_for('avatar_file', filename=event.creator_avatar) }}" alt="">{% else %}<span>{{ user_initials(event.creator_name) }}</span>{% endif %}</div><span>Dibuat oleh <strong>{{ event.creator_name }}</strong></span></div><div class="event-participant-avatars">{% for participant in event.participants %}<div class="mini-avatar participant-mini" title="{{ participant.nama }}">{% if participant.avatar_filename %}<img src="{{ url_for('avatar_file', filename=participant.avatar_filename) }}" alt="{{ participant.nama }}">{% else %}<span>{{ user_initials(participant.nama) }}</span>{% endif %}</div>{% endfor %}{% if event.participant_count > event.participants|length %}<span class="participant-more">+{{ event.participant_count - event.participants|length }}</span>{% endif %}</div></div>
+        </article>
+      {% else %}
+        <div class="events-empty"><strong>Belum ada riwayat event.</strong><p>Event selesai atau dibatalkan yang kamu buat atau ikuti akan muncul di sini.</p><a class="button button-red" href="{{ url_for('events') }}">Cari Event</a></div>
+      {% endfor %}
+    </div>
+  </main>
+  <script>
+    document.querySelectorAll('.history-event-card').forEach((card) => {
+      const openDetail = () => { window.location.href = card.dataset.eventUrl; };
+      card.addEventListener('click', (event) => {
+        if (!event.target.closest('a, button, input, select, textarea, form')) openDetail();
+      });
+      card.addEventListener('keydown', (event) => {
+        if ((event.key === 'Enter' || event.key === ' ') && event.target === card) {
+          event.preventDefault();
+          openDetail();
+        }
+      });
+    });
+  </script>
+</body>
+</html>

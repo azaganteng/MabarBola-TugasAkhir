@@ -19,12 +19,13 @@
         <a href="/#lapangan">Lapangan</a>
         <a href="/#cara-kerja">Cara Kerja</a>
       </div>
-      <div class="nav-actions">
-        {% if current_user %}
-          <a class="profile-avatar" href="{{ url_for('profile') }}" aria-label="Buka profil {{ current_user.nama }}">
+        <div class="nav-actions">
+          {% if current_user %}
+            <a class="profile-avatar" href="{{ url_for('profile') }}" aria-label="Buka profil {{ current_user.nama }}">
             {% if current_user.avatar_filename %}<img src="{{ url_for('avatar_file', filename=current_user.avatar_filename) }}" alt="Foto profil">{% else %}<span>{{ user_initials(current_user.nama) }}</span>{% endif %}
-          </a>
-        {% else %}
+            </a>
+            <a class="button button-light" href="{{ url_for('history') }}">Riwayat</a>
+          {% else %}
           <a class="button button-light" href="/?auth=login">Masuk</a>
         {% endif %}
         <a class="button button-red" href="{{ url_for('create_event') }}">Buat Event <span>↗</span></a>
@@ -45,7 +46,7 @@
     <div class="events-grid" id="events-grid">
       {% for event in events %}
         <a class="event-card" href="{{ url_for('event_detail', event_id=event.id) }}" data-search="{{ (event.nama_kegiatan ~ ' ' ~ event.lokasi)|lower }}" data-sport="{{ event.jenis_olahraga }}">
-          <div class="event-badges"><span class="event-sport">{{ event.jenis_olahraga }}</span>{% if event.is_owner %}<span class="event-personal owner">Event Anda</span>{% elif event.is_joined %}<span class="event-personal joined">Event yang Anda Ikuti</span>{% elif event.is_pending %}<span class="event-personal pending">Menunggu Persetujuan</span>{% endif %}</div>
+          <div class="event-badges"><span class="event-sport">{{ event.jenis_olahraga }}</span><span class="event-status status-{{ event.status }}">{% if event.status == 'open' %}Terbuka{% elif event.status == 'closed' %}Pendaftaran Ditutup{% elif event.status == 'ongoing' %}Sedang Berlangsung{% elif event.status == 'completed' %}Selesai{% else %}Dibatalkan{% endif %}</span>{% if event.is_owner %}<span class="event-personal owner">Event Anda</span>{% elif event.is_joined %}<span class="event-personal joined">Event yang Anda Ikuti</span>{% elif event.is_pending %}<span class="event-personal pending">Menunggu Persetujuan</span>{% endif %}</div>
           <h2>{{ event.nama_kegiatan }}</h2>
           <div class="event-summary"><span>⌖</span>{{ event.lokasi }}</div>
           <div class="event-summary"><span>◷</span>{{ event.tanggal }} · {{ event.jam_mulai }}–{{ event.jam_selesai }}</div>

@@ -15,16 +15,46 @@
   <main class="event-detail-main shell">
     <a class="detail-back" href="{{ url_for('events') }}">← Kembali ke daftar event</a>
     <section class="event-detail-card">
-      <span class="event-sport">{{ event.jenis_olahraga }}</span><h1>{{ event.nama_kegiatan }}</h1>
+      <span class="event-sport">{{ event.jenis_olahraga }}</span><span class="event-status status-{{ event.status }}">{% if event.status == 'open' %}Terbuka{% elif event.status == 'closed' %}Pendaftaran Ditutup{% elif event.status == 'ongoing' %}Sedang Berlangsung{% elif event.status == 'completed' %}Selesai{% else %}Dibatalkan{% endif %}</span>{% if current_user and current_user.id == event.creator_id %}<span class="event-personal owner">Event Anda</span>{% endif %}<h1>{{ event.nama_kegiatan }}</h1>
       <p class="event-creator">Dibuat oleh <strong>{{ event.creator_name }}</strong></p>
       <div class="detail-info-grid"><div><span>Tanggal</span><strong>{{ event.tanggal }}</strong></div><div><span>Waktu</span><strong>{{ event.jam_mulai }}–{{ event.jam_selesai }}</strong></div><div><span>Lokasi</span><strong>{{ event.lokasi }}</strong></div><div><span>Peserta</span><strong>{{ event.participant_count }}/{{ event.maksimal_peserta }} orang</strong></div></div>
       {% if event.latitude and event.longitude %}<div class="event-map-heading"><h2>Peta lokasi</h2><a href="https://www.google.com/maps/search/?api=1&query={{ event.latitude }},{{ event.longitude }}" target="_blank" rel="noopener">Buka di Google Maps ↗</a></div><div class="event-map" id="event-map" data-lat="{{ event.latitude }}" data-lng="{{ event.longitude }}" data-name="{{ event.lokasi }}" data-address="{{ event.venue_address }}"></div>{% endif %}
-      {% if event.deskripsi %}<div class="detail-description"><h2>Tentang kegiatan</h2><p>{{ event.deskripsi }}</p></div>{% endif %}
-      <div class="detail-actions">
-         {% if current_user and current_user.id == event.creator_id %}<span class="creator-note">Ini event yang kamu buat.</span>
-        {% elif participation_status == 'approved' %}<form method="post" action="{{ url_for('leave_event', event_id=event.id) }}"><button class="button button-light" type="submit">Batalkan keikutsertaan</button></form>
-        {% elif participation_status == 'pending' %}<span class="waiting-note">Menunggu persetujuan pemilik event</span>
-        {% elif event.participant_count >= event.maksimal_peserta %}<span class="event-full">Event sudah penuh</span>
+       {% if event.deskripsi %}<div class="detail-description"><h2>Tentang kegiatan</h2><p>{{ event.deskripsi }}</p></div>{% endif %}
+       {% if event.status == 'cancelled' %}<div class="event-cancelled"><strong>Event ini dibatalkan.</strong><p>{{ event.cancel_reason }}</p></div>{% endif %}
+       {% if action_error %}<div class="profile-message error">{{ action_error }}</div>{% endif %}
+       {% if event.status == 'completed' and current_user and participation_status == 'approved' %}
+       <section class="rating-section detail-rating-section">
+         <h2>Beri rating peserta</h2>
+         {% for participant in participants if participant.id != current_user.id %}
+           <form class="rating-form" method="post" action="{{ url_for('rate_participant', event_id=event.id, reviewed_id=participant.id) }}">
+             <div class="rating-person"><div class="mini-avatar">{% if participant.avatar_filename %}<img src="{{ url_for('avatar_file', filename=participant.avatar_filename) }}" alt="">{% else %}<span>{{ user_initials(participant.nama) }}</span>{% endif %}</div><strong>{{ participant.nama }}</strong></div>
+             <div class="rating-fields">
+               <label>Nilai
+                 <select name="rating" required>
+                   <option value="">Pilih</option>
+                   {% for value in range(5, 0, -1) %}<option value="{{ value }}"{% if participant.my_rating and participant.my_rating.rating == value %} selected{% endif %}>{{ value }} / 5</option>{% endfor %}
+                 </select>
+               </label>
+               <input name="comment" type="text" maxlength="1000" value="{{ participant.my_rating.comment if participant.my_rating else '' }}" placeholder="Tulis komentar (opsional)">
+               <button class="button button-red" type="submit">{{ 'Ubah rating' if participant.my_rating else 'Kirim rating' }}</button>
+             </div>
+           </form>
+         {% else %}<p class="rating-empty">Tidak ada peserta lain untuk diberi rating.</p>{% endfor %}
+       </section>
+       {% endif %}
+       <div class="detail-actions">
+          {% if current_user and current_user.id == event.creator_id %}
+            {% if event.status == 'open' %}<form method="post" action="{{ url_for('close_event', event_id=event.id) }}"><button class="button button-red" type="submit">Tutup pendaftaran</button></form>{% endif %}
+            {% if event.status == 'closed' %}<form method="post" action="{{ url_for('reopen_event', event_id=event.id) }}"><button class="button button-light" type="submit">Buka kembali</button></form><form method="post" action="{{ url_for('start_event', event_id=event.id) }}"><button class="button button-red" type="submit">Mulai permainan</button></form>{% endif %}
+            {% if event.status == 'ongoing' %}<form method="post" action="{{ url_for('complete_event', event_id=event.id) }}"><button class="button button-red" type="submit">Selesaikan event</button></form>{% endif %}
+            {% if event.status in ['open', 'closed', 'ongoing'] %}<form class="cancel-event-form" method="post" action="{{ url_for('cancel_event', event_id=event.id) }}"><input name="reason" type="text" placeholder="Alasan pembatalan" required><button class="button button-light" type="submit">Batalkan event</button></form>{% endif %}
+          {% elif participation_status == 'approved' and event.status in ['open', 'closed'] %}<form method="post" action="{{ url_for('leave_event', event_id=event.id) }}"><button class="button button-light" type="submit">Batalkan keikutsertaan</button></form>
+         {% elif participation_status == 'pending' %}<span class="waiting-note">Menunggu persetujuan pemilik event</span>
+         {% elif event.status == 'closed' %}<span class="event-full">Pendaftaran sudah ditutup</span>
+         {% elif event.status == 'ongoing' %}<span class="event-full">Permainan sedang berlangsung</span>
+         {% elif event.status == 'completed' %}<span class="event-full">Event sudah selesai</span>
+         {% elif event.status == 'cancelled' %}<span class="event-full">Event dibatalkan</span>
+         {% elif event.participant_count >= event.maksimal_peserta %}<span class="event-full">Event sudah penuh</span>
         {% elif current_user %}<form method="post" action="{{ url_for('join_event', event_id=event.id) }}"><button class="button button-red" type="submit">Ajukan Bergabung <span>↗</span></button></form>
         {% else %}<a class="button button-red" href="/">Masuk untuk bergabung</a>{% endif %}
       </div>
